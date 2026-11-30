@@ -1,0 +1,54 @@
+# Start: `cp .env.example .env`, Werte setzen, dann `docker compose up -d --build`.
+# Admin-Oberfläche und API danach unter http://<host>:3000 (für die Tablets per HTTPS davor, z. B. Traefik).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kiosk
+      POSTGRES_USER: kiosk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kiosk -d kiosk"]
+      interval: 10s
+      retries: 10
+
+  backend:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://kiosk:${POSTGRES_PASSWORD}@db:5432/kiosk
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN fehlt}
+      TZ: Europe/Berlin
+      # Mailversand (Anmeldelink, Zahlungsaufforderung); ohne SMTP_HOST wird nichts verschickt.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SERVERNAME: ${SMTP_SERVERNAME:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      APP_RELEASES_URL: ${APP_RELEASES_URL:-}
+      IMAGER_URL: http://imager:8090
+    ports:
+      - "${KIOSK_PORT:-3000}:3000"
+    networks: [default, bilder]
+
+  # Produktbilder freistellen und im Stil des Symbols umzeichnen. Ohne Ports und ohne Internet (Netz bilder ist intern).
+  imager:
+    build: ./imager
+    restart: unless-stopped
+    mem_limit: 900m
+    networks: [bilder]
+
+networks:
+  bilder:
+    internal: true
+
+volumes:
+  db:

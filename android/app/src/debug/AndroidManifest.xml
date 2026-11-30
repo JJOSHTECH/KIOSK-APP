@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur Debug-Builds (Emulator): http zu einem Test-Backend auf dem Rechner erlauben. Release bleibt https. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/network_security_config" tools:ignore="UnusedAttribute" />
+</manifest>

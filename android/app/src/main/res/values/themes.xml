@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Kiosk" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kiosk_background</item>
+        <item name="android:statusBarColor">@color/kiosk_background</item>
+        <item name="android:navigationBarColor">@color/kiosk_background</item>
+    </style>
+    <color name="kiosk_background">#0A3532</color>
+    <color name="kiosk_icon_background">#136460</color>
+    <color name="kiosk_primary">#E5584A</color>
+</resources>

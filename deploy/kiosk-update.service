@@ -1,0 +1,8 @@
+[Unit]
+Description=Kiosk-Server aktualisieren
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kiosk/deploy/kiosk-update.sh

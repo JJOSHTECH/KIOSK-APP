@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <tech-list>
+        <!-- Mifare DESFire (ISO 14443-4) -->
+        <tech>android.nfc.tech.IsoDep</tech>
+    </tech-list>
+    <tech-list>
+        <!-- Mifare Classic (falls auch genutzt) -->
+        <tech>android.nfc.tech.MifareClassic</tech>
+    </tech-list>
+    <tech-list>
+        <!-- NfcA (Basis für DESFire) -->
+        <tech>android.nfc.tech.NfcA</tech>
+    </tech-list>
+</resources>

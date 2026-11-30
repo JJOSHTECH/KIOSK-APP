@@ -1,0 +1,10 @@
+[Unit]
+Description=Kiosk-Server täglich aktualisieren
+
+[Timer]
+OnCalendar=*-*-* 04:45
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do **not** report security vulnerabilities here – see [SECURITY.md](../blob/main/SECURITY.md).
+        Never paste customer data, e-mail addresses, device keys or passwords.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Affected part
+      options: [Kiosk app (Android), Admin web interface, Customer page, Backend / server, Image processing, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Tap …
+        3. See …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: App version (Settings on the tablet) and/or server commit
+      placeholder: App 1.18.0
+  - type: input
+    id: device
+    attributes:
+      label: Device / browser
+      placeholder: Samsung Galaxy Tab A8, Android 13 / Firefox 133
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Remove personal data first.

@@ -1,0 +1,7 @@
+[Unit]
+Description=Kiosk-Datenbank sichern
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kiosk/deploy/kiosk-backup.sh

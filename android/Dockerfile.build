@@ -1,0 +1,14 @@
+# Baut die APK ohne Android Studio:
+#   docker build -f Dockerfile.build -t kiosk-android-build .
+#   docker run --rm -v "$PWD":/src -v kiosk-gradle:/root/.gradle kiosk-android-build ./gradlew test assembleRelease
+FROM eclipse-temurin:17-jdk-jammy
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+RUN apt-get update && apt-get install -y --no-install-recommends unzip wget && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p $ANDROID_HOME/cmdline-tools \
+ && wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/tools.zip \
+ && unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools && mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
+ && rm /tmp/tools.zip
+RUN yes | sdkmanager --licenses >/dev/null \
+ && sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" >/dev/null
+WORKDIR /src

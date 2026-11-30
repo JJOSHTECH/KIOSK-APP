@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+admin-web/node_modules/
+
+# Build outputs
+dist/
+build/
+*.local
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+build/
+.gradle/
+local.properties
+captures/
+.externalNativeBuild/
+*.jks
+
+# Rust
+target/
+Cargo.lock
+
+# Misc
+*.orig
+*.bak
+*.tmp
+.cache/
+
+# Android
+.kotlin/
