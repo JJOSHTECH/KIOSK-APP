@@ -15,7 +15,7 @@ CREATE INDEX IF NOT EXISTS idx_employees_updated_at ON employees(updated_at);
 CREATE TABLE IF NOT EXISTS products (
     id          BIGSERIAL PRIMARY KEY,
     name        VARCHAR(255) NOT NULL,
-    price_cents BIGINT NOT NULL CHECK (price_cents > 0),
+    price_cents BIGINT NOT NULL CHECK (price_cents >= 0), -- 0 = kostenlos
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at  TIMESTAMPTZ
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     employee_id  BIGINT NOT NULL REFERENCES employees(id),
     product_id   BIGINT REFERENCES products(id),
     device_id    BIGINT REFERENCES devices(id) ON DELETE SET NULL,
-    amount_cents BIGINT NOT NULL CHECK (amount_cents <> 0),
+    amount_cents BIGINT NOT NULL CHECK (amount_cents <> 0 OR product_id IS NOT NULL), -- 0 nur bei kostenlosem Produkt
     client_id    VARCHAR(64) UNIQUE NOT NULL,       -- Idempotenz: dieselbe Buchung zählt nur einmal
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),-- Zeitpunkt der Buchung (am Tablet)
     synced_at    TIMESTAMPTZ NOT NULL DEFAULT NOW() -- Eingang beim Server
@@ -259,6 +259,8 @@ CREATE TABLE IF NOT EXISTS purchases (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_purchases_purchased_at ON purchases (purchased_at);
+-- Idempotenz: ein doppelt abgeschickter Einkauf (Wiederholung nach Netzfehler) zählt nur einmal
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS client_id VARCHAR(64) UNIQUE;
 
 CREATE TABLE IF NOT EXISTS purchase_items (
     id              BIGSERIAL PRIMARY KEY,
@@ -646,3 +648,18 @@ ALTER TABLE node_clock ADD COLUMN IF NOT EXISTS baseline_at TIMESTAMPTZ;
 -- Ein Tablet fängt darum ganz vorn an, nicht bei 0. Nur Tablets, die noch nie abgeglichen haben.
 ALTER TABLE upstream_sync ALTER COLUMN server_seq SET DEFAULT -9007199254740991;
 UPDATE upstream_sync SET server_seq = -9007199254740991 WHERE server_node IS NULL AND server_seq = 0;
+
+-- Kostenlose Produkte (Preis 0): Preis darf 0 sein, ein Kauf darüber bucht 0 (Aufladungen bleiben ungleich 0).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_price_cents_check'
+               AND pg_get_constraintdef(oid) = 'CHECK ((price_cents > 0))') THEN
+        ALTER TABLE products DROP CONSTRAINT products_price_cents_check;
+        ALTER TABLE products ADD CONSTRAINT products_price_cents_check CHECK (price_cents >= 0);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'transactions_amount_cents_check'
+               AND pg_get_constraintdef(oid) = 'CHECK ((amount_cents <> 0))') THEN
+        ALTER TABLE transactions DROP CONSTRAINT transactions_amount_cents_check;
+        ALTER TABLE transactions ADD CONSTRAINT transactions_amount_cents_check CHECK (amount_cents <> 0 OR product_id IS NOT NULL);
+    END IF;
+END $$;

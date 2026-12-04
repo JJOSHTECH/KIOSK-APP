@@ -54,7 +54,7 @@ export function AnalyticsPage() {
   const topProducts = useMemo(() => {
     const map = new Map<number, { name: string; count: number; revenue: number }>();
     transactions
-      .filter((t): t is typeof t & { product_id: number } => t.amount_cents > 0 && t.product_id !== null)
+      .filter((t): t is typeof t & { product_id: number } => t.amount_cents >= 0 && t.product_id !== null)
       .forEach(t => {
         const prod = productMap.get(t.product_id);
         const curr = map.get(t.product_id) || { name: prod?.name || `ID ${t.product_id}`, count: 0, revenue: 0 };

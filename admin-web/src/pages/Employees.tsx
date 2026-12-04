@@ -1,6 +1,6 @@
 // ===== Employees Page =====
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useEmployees, useCreateEmployee, useUpdateEmployee, useDeleteEmployee, useTopupEmployee } from '@/hooks/useQueries';
 import { Table } from '@/components/ui/Table';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
@@ -27,6 +27,7 @@ export function EmployeesPage() {
   const updateMutation = useUpdateEmployee();
   const deleteMutation = useDeleteEmployee();
   const topupMutation = useTopupEmployee();
+  const pendingTopups = useRef(new Map<string, string>());
 
   const filteredEmployees = employees.filter(e => 
     e.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -119,8 +120,13 @@ export function EmployeesPage() {
     const cents = Math.round(parseFloat(amount.replace(',', '.')) * 100);
     if (isNaN(cents) || cents <= 0) return;
     
+    // Schlug dieselbe Aufladung (Kunde + Betrag) vorher fehl, gleiche ID: kam sie doch an, zählt sie nur einmal
+    const key = `${employee.id}:${cents}`;
+    const clientId = pendingTopups.current.get(key) ?? generateClientId();
+    pendingTopups.current.set(key, clientId);
     try {
-      await topupMutation.mutateAsync({ id: employee.id, amountCents: cents });
+      await topupMutation.mutateAsync({ id: employee.id, amountCents: cents, clientId });
+      pendingTopups.current.delete(key);
       refetch();
     } catch (err) {
       alert('Fehler beim Aufladen: ' + (err as Error).message);

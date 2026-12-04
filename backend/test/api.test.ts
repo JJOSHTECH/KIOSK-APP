@@ -446,6 +446,15 @@ describe.skipIf(!url)('Kiosk-API', () => {
       expect(p.economics.cost_cents).toBe(140);
       expect((await admin(request(app).get('/api/admin/purchases'))).body).toHaveLength(2);
 
+      // Doppelt abgeschickt (Wiederholung nach Netzfehler): gleicher Einkauf, Bestand nur einmal
+      const twice = { clientId: 'einkauf-0001', items: [{ productId: mate.id, quantity: 5, unitCostCents: 140 }] };
+      const t1 = await admin(request(app).post('/api/admin/purchases')).send(twice);
+      const t2 = await admin(request(app).post('/api/admin/purchases')).send(twice);
+      expect(t2.status).toBe(201);
+      expect(t2.body.purchase.id).toBe(t1.body.purchase.id);
+      expect((await product(mate.id)).stock).toBe(35);
+      expect((await admin(request(app).delete(`/api/admin/purchases/${t1.body.purchase.id}`))).status).toBe(200);
+
       // Fehler: unbekanntes Produkt, keine Positionen, Preis fehlt
       expect((await admin(request(app).post('/api/admin/purchases')).send({ items: [{ productId: 9999, quantity: 1, unitCostCents: 1 }] })).status).toBe(400);
       expect((await admin(request(app).post('/api/admin/purchases')).send({ items: [] })).status).toBe(400);
@@ -638,12 +647,35 @@ describe.skipIf(!url)('Kiosk-API', () => {
   });
 
   describe('Guthaben aus den Buchungen (Betriebsmodi 2a)', () => {
+    it('kostenlose Produkte (Preis 0): anlegen, am Tablet kaufen, Bestand, Storno; Aufladung über 0 bleibt verboten', async () => {
+      const emp = (await admin(request(app).post('/api/admin/customers')).send({ email: 'gratis@example.org', uid: '0F0E0D0C', name: 'Gratis', balanceCents: 300 })).body;
+      const p = await admin(request(app).post('/api/admin/products')).send({ name: 'Wasser gratis', priceCents: 0 });
+      expect(p.status).toBe(201);
+      expect(p.body.price_cents).toBe(0);
+      await admin(request(app).post('/api/admin/purchases')).send({ items: [{ productId: p.body.id, quantity: 10, unitCostCents: 20 }] });
+      const buy = await sync({ transactions: [{ clientId: randomUUID(), employeeUid: '0F0E0D0C', productId: p.body.id, amountCents: 0, timestamp: Date.now() }] });
+      expect(buy.body.transactions[0]).toMatchObject({ status: 'accepted' });
+      expect(buy.body.employees[0].balanceCents).toBe(300);
+      expect((await pool.query('SELECT stock, profit_cents FROM products, transactions WHERE products.id = $1 AND transactions.id = $2', [p.body.id, buy.body.transactions[0].serverId])).rows[0])
+        .toEqual({ stock: 9, profit_cents: '-20' });
+      const cancel = await admin(request(app).post(`/api/admin/transactions/${buy.body.transactions[0].serverId}/cancel`));
+      expect(cancel.body).toMatchObject({ success: true, newBalanceCents: 300 });
+      expect((await pool.query('SELECT stock FROM products WHERE id = $1', [p.body.id])).rows[0].stock).toBe(10);
+      const zero = await sync({ transactions: [{ clientId: randomUUID(), employeeUid: '0F0E0D0C', productId: null, amountCents: 0, timestamp: Date.now() }] });
+      expect(zero.body.transactions[0]).toMatchObject({ status: 'rejected' });
+      expect((await admin(request(app).patch(`/api/admin/products/${p.body.id}`)).send({ priceCents: -1 })).status).toBe(400);
+      expect(await balanceMismatches(pool)).toEqual([]);
+      void emp;
+    });
+
     it('passt nach Startguthaben, Tablet-Kauf, Aufladung, Nachtrag und Storno zur Summe der Buchungen', async () => {
       const emp = (await admin(request(app).post('/api/admin/customers')).send({ email: 'g1@example.org', uid: '0A0B0C0D', name: 'Gina', balanceCents: 1000 })).body;
       const p = (await admin(request(app).post('/api/admin/products')).send({ name: 'Kaffee', priceCents: 250 })).body;
       const buy = await sync({ transactions: [{ clientId: randomUUID(), employeeUid: '0A0B0C0D', productId: p.id, amountCents: 250, timestamp: Date.now() }] });
       expect(buy.body.employees[0].balanceCents).toBe(750);
-      expect((await admin(request(app).post(`/api/admin/customers/by-id/${emp.id}/topup`)).send({ amountCents: 500 })).body.newBalanceCents).toBe(1250);
+      expect((await admin(request(app).post(`/api/admin/customers/by-id/${emp.id}/topup`)).send({ amountCents: 500, clientId: 'g1-aufladung' })).body.newBalanceCents).toBe(1250);
+      // doppelt abgeschickt: zählt einmal
+      expect((await admin(request(app).post(`/api/admin/customers/by-id/${emp.id}/topup`)).send({ amountCents: 500, clientId: 'g1-aufladung' })).body.newBalanceCents).toBe(1250);
       const manual = await admin(request(app).post('/api/admin/transactions/manual'))
         .send({ employeeId: emp.id, soldAt: Date.now() - 60_000, clientId: 'g1-zettel', items: [{ productId: p.id, quantity: 2 }] });
       expect(manual.body.newBalanceCents).toBe(750);
@@ -684,7 +716,7 @@ describe.skipIf(!url)('Kiosk-API', () => {
       expect(r.body).toMatchObject({ count: 3, totalCents: 480, newBalanceCents: 520 });
       // doppelt abgeschickt: nichts passiert
       const again = await admin(request(app).post('/api/admin/transactions/manual')).send(body);
-      expect(again.body).toMatchObject({ count: 0, totalCents: 0, newBalanceCents: 520 });
+      expect(again.body).toMatchObject({ count: 3, totalCents: 480, newBalanceCents: 520 }); // gleiche Antwort, nichts neu gebucht
       const manual = async () => (await admin(request(app).get(`/api/admin/transactions?employee_id=${emp.id}`))).body.filter((x: { source: string }) => x.source === 'manual');
       const tx = await manual();
       expect(tx).toHaveLength(3);

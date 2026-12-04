@@ -167,7 +167,7 @@ export async function loadAchievements(db: Db, now = new Date()): Promise<Map<nu
   const { rows } = await db.query<{ employee_id: string; product_id: string; amount_cents: string; created_at: Date }>(
     `SELECT t.employee_id, t.product_id, t.amount_cents, t.created_at FROM transactions t
      JOIN employees e ON e.id = t.employee_id AND e.deleted_at IS NULL
-     WHERE t.product_id IS NOT NULL AND t.amount_cents > 0 AND ${liveTransactionSql('t')}`
+     WHERE t.product_id IS NOT NULL AND t.amount_cents >= 0 AND ${liveTransactionSql('t')}`
   );
   const prods = await db.query<{ id: string; name: string }>(
     'SELECT id, name FROM products WHERE deleted_at IS NULL AND discontinued_at IS NULL'

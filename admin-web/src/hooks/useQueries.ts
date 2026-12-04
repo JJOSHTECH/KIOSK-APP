@@ -4,7 +4,6 @@ import type { TabletTexts } from '@/types';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { generateClientId } from '@/lib/utils';
 
 // ===== Dashboard =====
 export function useDashboardStats() {
@@ -70,8 +69,9 @@ export function useDeleteEmployee() {
 export function useTopupEmployee() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, amountCents }: { id: number; amountCents: number }) =>
-      api.topupEmployee(id, amountCents, generateClientId()),
+    // clientId kommt vom Aufrufer: bleibt bei erneutem Abschicken nach einem Fehler gleich
+    mutationFn: ({ id, amountCents, clientId }: { id: number; amountCents: number; clientId: string }) =>
+      api.topupEmployee(id, amountCents, clientId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
       queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });

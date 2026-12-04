@@ -14,9 +14,9 @@ export const SyncTransactionSchema = z.object({
   employeeId: z.number().int().positive().nullish(),
   employeeClientId: z.string().uuid().nullish(),
   employeeUid: z.string().min(1).max(32).nullish(),
-  // Kauf: Produkt-ID > 0 und Betrag > 0. Aufladung: productId null/0 und Betrag < 0.
+  // Kauf: Produkt-ID > 0 und Betrag >= 0 (0 = kostenloses Produkt). Aufladung: productId null/0 und Betrag < 0.
   productId: z.number().int().nullable().optional(),
-  amountCents: z.number().int().refine((v) => v !== 0, 'Betrag darf nicht 0 sein'),
+  amountCents: z.number().int(), // 0 ohne Produkt lehnt processTransaction einzeln ab
   timestamp: z.number().int().positive(),
 }).refine(
   (t) => t.employeeId != null || t.employeeClientId != null || t.employeeUid != null,
@@ -119,7 +119,7 @@ async function applyTransaction(
       clientId: tx.clientId,
       serverId: null,
       status: 'rejected',
-      error: 'Kauf braucht ein Produkt und einen positiven Betrag, Aufladung keins und einen negativen',
+      error: 'Kauf braucht ein Produkt und einen Betrag ab 0, Aufladung keins und einen negativen',
     };
   }
 
@@ -145,7 +145,7 @@ async function applyTransaction(
   const employeeId = Number(emp.rows[0].id);
   // Bausteine (Listenpreis, Einkauf, Pfand, Steuer, Netto, Gewinn) zum Zeitpunkt des Eingangs festhalten.
   const parts = await saleBreakdown(client, productId, tx.amountCents);
-  const note = tx.amountCents > 0 ? await soldOutNote(client, productId) : null;
+  const note = !isTopup ? await soldOutNote(client, productId) : null;
   const inserted = await client.query<{ id: string }>(
     `INSERT INTO transactions (employee_id, product_id, device_id, amount_cents, client_id, created_at,
        list_price_cents, cost_cents, deposit_cents, tax_cents, net_cents, profit_cents, note)
@@ -153,7 +153,7 @@ async function applyTransaction(
     [emp.rows[0].id, productId, deviceId, tx.amountCents, tx.clientId, bookingTime(tx.timestamp), ...breakdownValues(parts), note]
   );
   // Lager: ein Stück weniger (nur bei gezählten Produkten; Aufladungen haben kein Produkt)
-  if (productId !== null && tx.amountCents > 0) {
+  if (productId !== null && !isTopup) {
     await moveStock(client, productId, -1, 'sale', { transactionId: Number(inserted.rows[0].id) });
   }
   await refreshBalance(client, emp.rows[0].id);
@@ -380,7 +380,7 @@ export async function bestsellerProducts(db: PoolClient | Pool, limit = 8, days 
   const { rows } = await db.query<{ id: string }>(
     `SELECT t.product_id AS id FROM transactions t
      JOIN products p ON p.id = t.product_id AND p.deleted_at IS NULL AND ${listedSql('p')}
-     WHERE t.product_id IS NOT NULL AND t.amount_cents > 0 AND ${liveTransactionSql('t')}
+     WHERE t.product_id IS NOT NULL AND t.amount_cents >= 0 AND ${liveTransactionSql('t')}
        AND t.created_at > NOW() - make_interval(days => $2::int)
      GROUP BY t.product_id ORDER BY COUNT(*) DESC, MAX(t.created_at) DESC, t.product_id LIMIT $1`,
     [limit, days]
@@ -396,7 +396,7 @@ export async function recentProducts(db: PoolClient | Pool, employeeIds: (string
     `SELECT employee_id, array_agg(product_id ORDER BY last DESC) AS ids FROM (
        SELECT t.employee_id, t.product_id, MAX(t.created_at) AS last
        FROM transactions t JOIN products p ON p.id = t.product_id AND p.deleted_at IS NULL
-       WHERE t.employee_id = ANY($1::bigint[]) AND t.product_id IS NOT NULL AND t.amount_cents > 0 AND ${liveTransactionSql('t')}
+       WHERE t.employee_id = ANY($1::bigint[]) AND t.product_id IS NOT NULL AND t.amount_cents >= 0 AND ${liveTransactionSql('t')}
        GROUP BY t.employee_id, t.product_id
      ) x GROUP BY employee_id`,
     [employeeIds]

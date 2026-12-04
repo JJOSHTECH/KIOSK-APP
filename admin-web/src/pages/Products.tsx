@@ -87,8 +87,8 @@ export function ProductsPage() {
       return;
     }
     const fixedCents = euroToCents(formData.price);
-    if (!calc && !(fixedCents && fixedCents > 0)) {
-      setFormErrors({ priceCents: 'Preis muss größer als 0 sein' });
+    if (!calc && fixedCents == null) {
+      setFormErrors({ priceCents: 'Preis als Zahl eingeben (0 = kostenlos)' });
       return;
     }
     const price = calc ? { pricing } : { priceCents: fixedCents! };

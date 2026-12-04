@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -540,16 +541,26 @@ private fun CartCard(
                     }
                 }
             }
+            // Summe über dem Knopf; im Knopf nur „Kaufen“ und der Countdown (mit Betrag war dafür kein Platz).
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Summe", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(formatEuro(total), fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Bold)
+            }
             Text(
                 "Danach: ${formatEuro(balanceCents - total)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = onClear) { Text("Leeren") }
-                Button(onClick = onCheckout, modifier = Modifier.weight(1f).height(if (compact) 48.dp else 60.dp)) {
+                Button(
+                    onClick = onCheckout,
+                    modifier = Modifier.weight(1f).height(if (compact) 48.dp else 60.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                ) {
                     Text(
-                        "${formatEuro(total)} kaufen" + (left?.let { " ($it s)" } ?: ""),
+                        "Kaufen" + (left?.let { " ($it s)" } ?: ""),
                         fontSize = if (compact) 16.sp else 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     )
                 }
@@ -933,23 +944,34 @@ internal fun achievementEmoji(kind: String): String = when (kind) {
 /** Erfolge des Kunden als waagerecht scrollbare Abzeichen; kompakt nur eine Zeile Titel. */
 @Composable
 private fun AchievementRow(items: List<com.kiosk.network.AchievementDto>, products: List<Product>, imageUrl: (Product) -> String?, compact: Boolean) {
-    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(items, key = { it.key }) { a ->
-            val product = a.productId?.let { id -> products.find { it.id == id } }
-            val url = product?.let(imageUrl)
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.35f)) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(if (compact) 24.dp else 32.dp), contentAlignment = Alignment.Center) {
+    // Nur die Symbole; Antippen zeigt darunter, was es für ein Erfolg ist (nochmal antippen blendet aus).
+    var shown by remember(items) { mutableStateOf<String?>(null) }
+    Column {
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(items, key = { it.key }) { a ->
+                val product = a.productId?.let { id -> products.find { it.id == id } }
+                val url = product?.let(imageUrl)
+                Surface(
+                    onClick = { shown = if (shown == a.key) null else a.key },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (shown == a.key) MaterialTheme.colorScheme.surface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
+                ) {
+                    Box(Modifier.padding(if (compact) 6.dp else 8.dp).size(if (compact) 28.dp else 36.dp), contentAlignment = Alignment.Center) {
                         if (a.kind == "top_product" && url != null) {
-                            AsyncImage(model = url, contentDescription = product.name, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
+                            AsyncImage(model = url, contentDescription = a.title, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
                             Text("\uD83D\uDC51", fontSize = if (compact) 11.sp else 14.sp, modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp))
                         } else {
-                            Text(achievementEmoji(a.kind), fontSize = if (compact) 16.sp else 20.sp)
+                            Text(achievementEmoji(a.kind), fontSize = if (compact) 18.sp else 24.sp)
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text(a.title, fontSize = if (compact) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
+            }
+        }
+        items.find { it.key == shown }?.let { a ->
+            Spacer(Modifier.height(4.dp))
+            Text(a.title, fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.SemiBold)
+            if (a.detail.isNotBlank()) {
+                Text(a.detail, fontSize = if (compact) 12.sp else 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
             }
         }
     }

@@ -98,7 +98,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val recentProducts: StateFlow<List<Product>> by lazy {
         kotlinx.coroutines.flow.combine(employee, recent, products) { e, local, all ->
             if (e == null) return@combine emptyList()
-            val ids = (local.filter { it.amountCents > 0 }.sortedByDescending { it.timestamp }.mapNotNull { it.productId } +
+            val ids = (local.filter { it.amountCents >= 0 }.sortedByDescending { it.timestamp }.mapNotNull { it.productId } +
                 e.employee.recentProductIds).distinct()
             ids.mapNotNull { id -> all.find { it.id == id } }.take(8)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

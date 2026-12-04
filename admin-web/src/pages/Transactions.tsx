@@ -81,12 +81,14 @@ export function TransactionsPage() {
     return sortConfig.direction === 'asc' ? <ArrowUp className="w-4 h-4" /> : <ArrowDown className="w-4 h-4" />;
   };
 
+  // Kauf: positiver Betrag oder ein Produkt (kostenlose Produkte buchen 0)
+  const isSale = (t: { amount_cents: number; product_id: number | null }) => t.amount_cents > 0 || t.product_id != null;
   // Ausgleichsbuchungen (Umstellung auf berechnete Guthaben) sind weder Umsatz noch Aufladung.
   const totalRevenue = filteredTransactions
     .filter(t => t.amount_cents > 0 && t.source !== 'ausgleich')
     .reduce((sum, t) => sum + t.amount_cents, 0);
   // Gewinn: nur nicht stornierte Käufe mit bekanntem Einkaufspreis (Buchungen ab Server 1.13)
-  const live = filteredTransactions.filter((t) => t.amount_cents > 0 && !t.cancelled_at);
+  const live = filteredTransactions.filter((t) => isSale(t) && !t.cancelled_at);
   const totalProfit = live.reduce((s, t) => s + (t.profit_cents ?? 0), 0);
   const unknownProfit = live.filter((t) => t.product_id != null && t.profit_cents == null).length;
 
@@ -266,8 +268,8 @@ export function TransactionsPage() {
               ),
               render: (t) => (
                 <span className="flex flex-col">
-                  <span className={cn('font-medium', t.cancelled_at ? 'line-through text-kiosk-on-surface-variant' : t.amount_cents > 0 ? 'text-red-400' : 'text-green-400')}>
-                    {t.amount_cents > 0 ? '-' : '+'}{formatCurrency(Math.abs(t.amount_cents))}
+                  <span className={cn('font-medium', t.cancelled_at ? 'line-through text-kiosk-on-surface-variant' : isSale(t) ? 'text-red-400' : 'text-green-400')}>
+                    {isSale(t) ? '-' : '+'}{formatCurrency(Math.abs(t.amount_cents))}
                   </span>
                   {t.note && <span className="text-xs text-kiosk-secondary">{t.note}</span>}
                   {t.cancelled_at && (
@@ -278,7 +280,7 @@ export function TransactionsPage() {
                 </span>
               ) 
             },
-            { key: 'parts', header: 'Aufschlüsselung', render: (t) => t.amount_cents > 0 && t.net_cents != null ? (
+            { key: 'parts', header: 'Aufschlüsselung', render: (t) => isSale(t) && t.net_cents != null ? (
               <span className="text-xs text-kiosk-on-surface-variant" title="Einkauf · Pfand · Steuer · Gewinn">
                 {t.cost_cents != null ? `EK ${formatCurrency(t.cost_cents)}` : 'EK ?'}
                 {t.deposit_cents ? ` · Pfand ${formatCurrency(t.deposit_cents)}` : ''}
@@ -315,8 +317,8 @@ export function TransactionsPage() {
                 size="sm"
                 title="Stornieren: Betrag geht aufs Konto zurück"
                 onClick={async () => {
-                  const was = t.amount_cents > 0 ? 'Kauf' : 'Aufladung';
-                  if (!confirm(`${was} über ${formatCurrency(Math.abs(t.amount_cents))} stornieren? ${t.amount_cents > 0 ? 'Der Betrag wird dem Konto gutgeschrieben.' : 'Der Betrag wird vom Konto wieder abgezogen.'}`)) return;
+                  const was = isSale(t) ? 'Kauf' : 'Aufladung';
+                  if (!confirm(`${was} über ${formatCurrency(Math.abs(t.amount_cents))} stornieren? ${isSale(t) ? 'Der Betrag wird dem Konto gutgeschrieben.' : 'Der Betrag wird vom Konto wieder abgezogen.'}`)) return;
                   try {
                     await api.cancelTransaction(t.id);
                     refetch();

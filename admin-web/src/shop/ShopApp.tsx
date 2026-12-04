@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
-import { shopApi, UNAUTHORIZED_EVENT, type Achievement, type Customer, type ShopProduct } from './api';
+import { ShopError, shopApi, UNAUTHORIZED_EVENT, type Achievement, type Customer, type ShopProduct } from './api';
 import { useCartSeconds, useKioskName, useSoldOutPlacement } from '@/lib/kioskName';
 import { generateClientId } from '@/lib/utils';
 
@@ -258,7 +258,11 @@ function Home({ customer, onLogout }: { customer: Customer; onLogout: () => void
       setCartId(uuid());
       setLeft(null);
     },
-    onError: () => setLeft(null), // nach Fehler nicht endlos neu versuchen; „Kaufen“ bleibt
+    // Keine Verbindung oder Serverfehler (z. B. Datenbank startet neu): selbst noch dreimal versuchen (1, 2, 4 s).
+    // Gleiche cartId, der Server zählt Wiederholungen nur einmal. Ablehnungen (4xx) nicht wiederholen.
+    retry: (n, err) => n < 3 && err instanceof ShopError && (err.status === 0 || err.status >= 500),
+    retryDelay: (n) => 1000 * 2 ** n,
+    onError: () => setLeft(null), // danach nicht endlos weiter; Warenkorb und cartId bleiben, „Kaufen“ versucht es erneut
   });
 
   // Countdown: jede Sekunde runter, bei 0 kaufen

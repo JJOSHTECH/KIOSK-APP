@@ -7,6 +7,7 @@ import { RemindersCard } from '@/components/RemindersCard';
 import { GeneralSettingsCard } from '@/components/GeneralSettingsCard';
 import { InventorySettingsCard } from '@/components/InventorySettingsCard';
 import { PricingDefaultsCard } from '@/components/PricingDefaultsCard';
+import { SortimentCard } from '@/components/SortimentCard';
 import { cn } from '@/lib/utils';
 import { Shield, Bell, Store } from 'lucide-react';
 
@@ -50,7 +51,7 @@ export function SettingsPage() {
         ))}
       </div>
 
-      {activeTab === 'general' && <div className="space-y-6"><GeneralSettingsCard /><PricingDefaultsCard /><InventorySettingsCard /></div>}
+      {activeTab === 'general' && <div className="space-y-6"><GeneralSettingsCard /><PricingDefaultsCard /><InventorySettingsCard /><SortimentCard /></div>}
       {activeTab === 'admins' && <div className="space-y-6"><AdminUsersCard /></div>}
       {activeTab === 'reminders' && <div className="space-y-6"><RemindersCard /></div>}
     </div>

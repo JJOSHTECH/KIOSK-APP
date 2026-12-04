@@ -2,13 +2,13 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
 import { createApp } from './app.js';
 import { mailerFromEnv } from './mail.js';
 import { startReminderScheduler } from './reminders.js';
 import { startLowStockScheduler } from './inventory.js';
 import { httpImager } from './images.js';
 import { startUpstreamSync } from './upstream.js';
+import { leaderPool } from './db.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,7 +28,11 @@ if (!ADMIN_TOKEN || ADMIN_TOKEN.length < 24) {
 // PGlite am Tablet (Weg B) ist eine einzige Sitzung: Mehrere Verbindungen darauf vermischen ihre Transaktionen.
 // Dort darum DATABASE_POOL_MAX=1, am Server bleibt es bei 10.
 const POOL_MAX = Math.max(1, Number(process.env.DATABASE_POOL_MAX) || 10);
-const pool = new pg.Pool({ connectionString: DATABASE_URL, max: POOL_MAX });
+// leaderPool: hinter einem Lastverteiler über einen Postgres-Cluster nur mit dem Leader arbeiten (siehe db.ts).
+// Versuche bis ein Leader erreichbar ist: Standard 10 × 500 ms; bei einem Cluster mit langem Failover (Patroni-TTL 30 s) höher.
+const envInt = (v: string | undefined, d: number) => (v && Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : d);
+const pool = leaderPool({ connectionString: DATABASE_URL, max: POOL_MAX,
+  leaderAttempts: envInt(process.env.DATABASE_LEADER_ATTEMPTS, 10), leaderPauseMs: envInt(process.env.DATABASE_LEADER_PAUSE_MS, 500) });
 
 async function migrate() {
   const schema = fs.readFileSync(path.join(here, '..', 'database', 'schema.sql'), 'utf8');

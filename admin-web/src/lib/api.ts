@@ -62,6 +62,26 @@ async function request<T>(
   return response.json();
 }
 
+/**
+ * Buchungen (Aufladung, Nachtrag, Einkauf) tragen eine clientId; der Server zählt dieselbe ID nur einmal.
+ * Deshalb ist Wiederholen sicher: bei Netzfehlern oder 5xx bis zu dreimal mit derselben Anfrage nachsenden,
+ * damit eine Buchung nicht verloren geht, wenn z. B. die Antwort unterwegs abbricht.
+ */
+async function booking<T>(endpoint: string, body: unknown): Promise<T> {
+  for (let n = 0; ; n++) {
+    try {
+      return await request<T>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+    } catch (e) {
+      const retry = !(e instanceof ApiError) || e.status >= 500;
+      if (!retry || n >= 3) {
+        if (retry) throw new Error('Keine Verbindung zum Server. Nochmal abschicken bucht nicht doppelt.');
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** n));
+    }
+  }
+}
+
 // ===== API Functions =====
 
 export const api = {
@@ -119,13 +139,8 @@ export const api = {
     }),
 
   topupEmployee: (id: number, amountCents: number, clientId: string) =>
-    request<{ success: boolean; newBalanceCents: number; transactionId: number }>(
-      `/customers/by-id/${id}/topup`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ amountCents, clientId }),
-      }
-    ),
+    booking<{ success: boolean; newBalanceCents: number; transactionId: number | null }>(
+      `/customers/by-id/${id}/topup`, { amountCents, clientId }),
 
   resetEmployeePin: (id: number) =>
     request<{ success: boolean }>(`/customers/${id}/pin`, { method: 'DELETE' }),
@@ -197,6 +212,10 @@ export const api = {
 
   // Allgemein
   getGeneralSettings: () => request<GeneralSettings>('/settings/general'),
+  // Sortiment als Datei (Kategorien, Produkte, Bilder, Einstellungen); Import nur in ein leeres Sortiment
+  importSortiment: (fileText: string, overwrite: boolean) =>
+    request<{ added: number; restored: number; updated: number; unchanged: number; settings: boolean }>(
+      `/sortiment/import${overwrite ? '?overwrite=1' : ''}`, { method: 'POST', body: fileText }),
   updateGeneralSettings: (data: GeneralSettings) =>
     request<GeneralSettings>('/settings/general', { method: 'PUT', body: JSON.stringify(data) }),
 
@@ -228,7 +247,7 @@ export const api = {
   deleteDevice: (id: number) => request<{ success: boolean }>(`/devices/${id}`, { method: 'DELETE' }),
   rotateDeviceKey: (id: number) => request<{ device: Device; apiKey: string }>(`/devices/${id}/rotate-key`, { method: 'POST' }),
   addManualSale: (data: { employeeId: number; soldAt: number; note?: string; clientId: string; items: Array<{ productId: number; quantity: number; priceCents?: number }> }) =>
-    request<{ success: boolean; count: number; totalCents: number; newBalanceCents: number }>('/transactions/manual', { method: 'POST', body: JSON.stringify(data) }),
+    booking<{ success: boolean; count: number; totalCents: number; newBalanceCents: number }>('/transactions/manual', data),
   cancelTransaction: (id: number) =>
     request<{ success: boolean; newBalanceCents: number }>(`/transactions/${id}/cancel`, { method: 'POST' }),
   updateDevice: (id: number, data: { name?: string; isActive?: boolean; cardArrow?: CardArrow }) =>
@@ -241,9 +260,9 @@ export const api = {
   getPurchases: (params?: { productId?: number; limit?: number }) =>
     request<Purchase[]>(`/purchases?limit=${params?.limit ?? 200}${params?.productId ? `&product_id=${params.productId}` : ''}`),
   createPurchase: (data: {
-    purchasedAt?: number; supplier?: string | null; note?: string | null; target: 'storage' | 'shelf';
+    purchasedAt?: number; supplier?: string | null; note?: string | null; target: 'storage' | 'shelf'; clientId: string;
     items: Array<{ productId: number; quantity: number; unitCostCents?: number; totalCents?: number }>;
-  }) => request<{ purchase: Purchase; warnings: PurchaseWarning[] }>('/purchases', { method: 'POST', body: JSON.stringify(data) }),
+  }) => booking<{ purchase: Purchase; warnings: PurchaseWarning[] }>('/purchases', data),
   deletePurchase: (id: number) => request<{ success: boolean }>(`/purchases/${id}`, { method: 'DELETE' }),
   setDiscontinued: (id: number, discontinued: boolean) =>
     request<Product>(`/products/${id}/discontinued`, { method: 'PUT', body: JSON.stringify({ discontinued }) }),

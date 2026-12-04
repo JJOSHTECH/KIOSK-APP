@@ -28,6 +28,7 @@ import {
   COST_BASIS_SQL, countStock, DEFAULT_INVENTORY, getInventorySettings, InventorySettingsSchema,
   type InventorySettings, logManualCost, moveStock, untrackStock, setInventorySettings, saleBreakdown, breakdownValues,
 } from './inventory.js';
+import { exportSortiment, importSortiment, SortimentError, SortimentSchema } from './sortiment.js';
 import { GeneralSettingsSchema, getGeneralSettings, getTabletTexts, setGeneralSettings, setTabletTexts, TabletTextsSchema } from './settings.js';
 
 export interface AppOptions {
@@ -82,7 +83,7 @@ const ManualSaleSchema = z.object({
   items: z.array(z.object({
     productId: z.number().int().positive(),
     quantity: z.number().int().min(1).max(100),
-    priceCents: z.number().int().positive().max(100_000_00).optional(), // abweichender Preis laut Zettel
+    priceCents: z.number().int().min(0).max(100_000_00).optional(), // abweichender Preis laut Zettel (0 = umsonst)
   })).min(1).max(50),
   soldAt: z.number().int().positive().optional(), // ms; Zeitpunkt laut Zettel, sonst jetzt
   note: z.string().trim().max(200).optional(),
@@ -105,7 +106,7 @@ const roundingColumns = (r: ProductRounding) =>
 const ProductCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(255),
-    priceCents: z.number().int().positive().optional(),
+    priceCents: z.number().int().min(0).optional(), // 0 = kostenlos
     pricing: PricingSchema.nullable().optional(),
     rounding: ProductRoundingSchema.optional(),
     inherit: z.object({ margin: z.boolean(), tax: z.boolean(), deposit: z.boolean() }).partial().optional(),
@@ -117,7 +118,7 @@ const ProductUpdateSchema = z.object({
   inherit: InheritSchema.optional(),
   rounding: ProductRoundingSchema.optional(),
   name: z.string().trim().min(1).max(255).optional(),
-  priceCents: z.number().int().positive().optional(), // Festpreis; setzt die Berechnung zurück
+  priceCents: z.number().int().min(0).optional(), // Festpreis (0 = kostenlos); setzt die Berechnung zurück
   pricing: PricingSchema.nullable().optional(), // berechnet; null = Berechnung entfernen, Preis bleibt
 });
 
@@ -307,7 +308,9 @@ export function createApp(opts: AppOptions) {
   app.set('trust proxy', 1);
   app.use(helmet({ contentSecurityPolicy: false }));
   if (opts.corsOrigin) app.use(cors({ origin: opts.corsOrigin.split(','), credentials: false }));
-  app.use(express.json({ limit: '1mb' }));
+  // Sortiment-Import bringt Bilder mit und hat darum ein eigenes, größeres Limit (nur angemeldete Admins).
+  const json = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (req.path === '/api/admin/sortiment/import' ? next() : json(req, res, next)));
   if (opts.logRequests) app.use(morgan('combined'));
 
   app.get('/health', wrap(async (_req, res) => {
@@ -835,6 +838,7 @@ export function createApp(opts: AppOptions) {
     items: z.array(PurchaseItemSchema).min(1, 'Mindestens eine Position').max(200),
     // wohin die Ware kommt: ins Lager (Standard) oder direkt in den Verkaufsraum
     target: z.enum(['storage', 'shelf']).default('storage'),
+    clientId: z.string().min(8).max(64).optional(), // gleiche ID = derselbe Einkauf
   });
 
   const purchaseDto = (r: Record<string, any>) => ({
@@ -907,9 +911,14 @@ export function createApp(opts: AppOptions) {
     const purchasedAt = body.purchasedAt ? new Date(Math.min(body.purchasedAt, Date.now() + 60_000)) : new Date();
     const out = await inTransaction(pool, async (client) => {
       const pu = await client.query<{ id: string }>(
-        'INSERT INTO purchases (purchased_at, supplier, note, admin_user_id) VALUES ($1, $2, $3, $4) RETURNING id',
-        [purchasedAt, body.supplier || null, body.note || null, req.adminUser!.id]
+        `INSERT INTO purchases (purchased_at, supplier, note, admin_user_id, client_id) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+        [purchasedAt, body.supplier || null, body.note || null, req.adminUser!.id, body.clientId ?? null]
       );
+      if (!pu.rows[0]) { // schon gebucht (Wiederholung): den vorhandenen zurückgeben
+        const old = await client.query<{ id: string }>('SELECT id FROM purchases WHERE client_id = $1', [body.clientId]);
+        return { purchaseId: Number(old.rows[0].id), warnings: [] };
+      }
       const purchaseId = Number(pu.rows[0].id);
       const warnings = [];
       for (const item of body.items) {
@@ -985,7 +994,7 @@ export function createApp(opts: AppOptions) {
       `SELECT p.id, p.name, p.category_id, p.stock, p.stock_shelf, p.stock_min, p.stock_alert_at, p.discontinued_at,
               (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id = p.id AND m.reason = 'count') AS last_count_at,
               (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id = p.id) AS last_movement_at,
-              (SELECT COUNT(*) FROM transactions t WHERE t.product_id = p.id AND t.amount_cents > 0 AND ${liveTransactionSql('t')}
+              (SELECT COUNT(*) FROM transactions t WHERE t.product_id = p.id AND t.amount_cents >= 0 AND ${liveTransactionSql('t')}
                  AND t.created_at >= NOW() - INTERVAL '30 days') AS sold_30d
        FROM products p WHERE p.deleted_at IS NULL ORDER BY p.name`
     );
@@ -1165,8 +1174,8 @@ export function createApp(opts: AppOptions) {
              ON CONFLICT (client_id) DO NOTHING RETURNING id`,
             [body.employeeId, item.productId, price, `manual-${body.clientId}-${n}-${i}`, req.adminUser!.id, soldAt, ...parts, note]
           );
+          total += price; count++; // auch bei Wiederholung: die Antwort beschreibt den ganzen Nachtrag
           if (!ins.rows[0]) continue; // schon gebucht (doppelt abgeschickt)
-          total += price; count++;
           await moveStock(client, item.productId, -1, 'sale', { transactionId: Number(ins.rows[0].id), adminUserId: req.adminUser!.id });
         }
       }
@@ -1190,7 +1199,7 @@ export function createApp(opts: AppOptions) {
       );
       if (!ins.rows[0]) return { status: 409, error: 'Diese Buchung ist schon storniert' };
       // Storno eines Kaufs: das Stück kommt zurück ins Lager (nur bei gezählten Produkten)
-      if (rows[0].product_id != null && Number(rows[0].amount_cents) > 0) {
+      if (rows[0].product_id != null && Number(rows[0].amount_cents) >= 0) {
         await moveStock(client, Number(rows[0].product_id), 1, 'cancel', { transactionId: id, adminUserId: req.adminUser!.id });
       }
       // Kauf (positiv) zurückerstatten, Aufladung (negativ) wieder abziehen
@@ -1205,7 +1214,7 @@ export function createApp(opts: AppOptions) {
     const { rows } = await pool.query(`
       SELECT
         (SELECT COALESCE(SUM(t.amount_cents), 0) FROM transactions t
-          WHERE t.amount_cents > 0 AND t.product_id IS NOT NULL AND ${liveTransactionSql('t')} AND t.created_at >= date_trunc('day', NOW())) AS revenue_today,
+          WHERE t.amount_cents >= 0 AND t.product_id IS NOT NULL AND ${liveTransactionSql('t')} AND t.created_at >= date_trunc('day', NOW())) AS revenue_today,
         (SELECT COALESCE(SUM(balance_cents), 0) FROM employees WHERE deleted_at IS NULL) AS total_balance,
         (SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL) AS active_employees,
         (SELECT COUNT(*) FROM products WHERE deleted_at IS NULL) AS total_products,
@@ -1265,6 +1274,22 @@ export function createApp(opts: AppOptions) {
     );
     if (!rows[0]) return res.status(404).json({ error: 'Tablet nicht gefunden' });
     res.json(numberize(rows[0]));
+  }));
+
+  // Sortiment als Datei: Kategorien, Produkte, Bilder und Einstellungen. Import gleicht über den Namen ab (?overwrite=1: Vorhandenes überschreiben).
+  admin.get('/sortiment/export', wrap(async (_req, res) => {
+    const data = await exportSortiment(pool);
+    res.setHeader('Content-Disposition', `attachment; filename="sortiment-${data.exportedAt.slice(0, 10)}.json"`);
+    res.json(data);
+  }));
+  admin.post('/sortiment/import', express.json({ limit: '200mb' }), wrap(async (req, res) => {
+    const data = SortimentSchema.parse(req.body);
+    try {
+      res.json(await inTransaction(pool, (client) => importSortiment(client, data, { overwrite: req.query.overwrite === '1' })));
+    } catch (e) {
+      if (e instanceof SortimentError) return res.status(409).json({ error: e.message });
+      throw e;
+    }
   }));
 
   admin.get('/settings/general', wrap(async (_req, res) => {

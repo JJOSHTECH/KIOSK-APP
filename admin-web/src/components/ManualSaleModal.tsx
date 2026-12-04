@@ -53,7 +53,7 @@ export function ManualSaleModal({ isOpen, onClose, onDone, employees, products }
     try {
       const out = await api.addManualSale({
         employeeId: Number(employeeId), soldAt, note: note.trim() || undefined, clientId,
-        items: filled.map((l) => ({ productId: l.p!.id, quantity: l.qty, ...(l.custom ? { priceCents: l.custom } : {}) })),
+        items: filled.map((l) => ({ productId: l.p!.id, quantity: l.qty, ...(l.custom != null ? { priceCents: l.custom } : {}) })),
       });
       onDone(`${out.count} ${out.count === 1 ? 'Kauf' : 'Käufe'} über ${formatCurrency(out.totalCents)} für ${employee!.name} nachgetragen`);
       close();

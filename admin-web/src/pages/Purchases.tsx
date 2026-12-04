@@ -9,7 +9,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, generateClientId } from '@/lib/utils';
 import type { Product, Purchase, PurchaseWarning } from '@/types';
 
 interface Row {
@@ -60,6 +60,8 @@ export function PurchasesPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PurchaseWarning[] | null>(null);
   const [deleting, setDeleting] = useState<Purchase | null>(null);
+  // eine ID je erfasstem Einkauf: nochmal abschicken nach einem Fehler bucht nicht doppelt
+  const [clientId, setClientId] = useState(generateClientId);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['purchases'] });
@@ -78,7 +80,7 @@ export function PurchasesPage() {
       });
       return api.createPurchase({
         purchasedAt: date === today() ? undefined : new Date(`${date}T12:00:00`).getTime(),
-        supplier: supplier.trim() || null, note: note.trim() || null, target, items,
+        supplier: supplier.trim() || null, note: note.trim() || null, target, items, clientId,
       });
     },
     onSuccess: (res) => {
@@ -108,6 +110,7 @@ export function PurchasesPage() {
 
   const startNew = () => {
     setDate(today()); setSupplier(''); setNote(''); setTarget('storage'); setRows([emptyRow()]); setError(null);
+    setClientId(generateClientId());
     setOpen(true);
   };
   const setRow = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));

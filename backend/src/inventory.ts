@@ -100,7 +100,7 @@ export const BREAKDOWN_COLUMNS = ['list_price_cents', 'cost_cents', 'deposit_cen
 /** Bausteine eines Kaufs über amountCents: Pfand und Steuer nach den Aufschlägen des Produkts, Gewinn gegen die Kostenbasis. */
 export async function saleBreakdown(db: Db, productId: number | null, amountCents: number): Promise<SaleBreakdown> {
   const empty: SaleBreakdown = { list_price_cents: null, cost_cents: null, deposit_cents: null, tax_cents: null, net_cents: null, profit_cents: null };
-  if (productId == null || amountCents <= 0) return empty;
+  if (productId == null || amountCents < 0) return empty;
   const { rows } = await db.query(`SELECT p.*, ${COST_BASIS_SQL} AS cost_basis FROM products p WHERE p.id = $1`, [productId]);
   const r = rows[0];
   if (!r) return empty;
