@@ -32,6 +32,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Zweiter Weg für Karten: Ist die App sichtbar, aber nicht vorne (z. B. ein Fenster von Fully Kiosk liegt
+                 darüber), bekommt sie keinen Reader-Mode; dann reicht Android die Karte über diesen Filter weiter. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.TECH_DISCOVERED" />
+            </intent-filter>
+            <meta-data android:name="android.nfc.action.TECH_DISCOVERED" android:resource="@xml/nfc_tech_filter" />
         </activity>
 
         <receiver

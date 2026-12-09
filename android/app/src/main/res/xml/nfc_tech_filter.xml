@@ -12,4 +12,8 @@
         <!-- NfcA (Basis für DESFire) -->
         <tech>android.nfc.tech.NfcA</tech>
     </tech-list>
+    <!-- Dieselben Kartenarten wie im Reader-Mode (NfcReader) -->
+    <tech-list><tech>android.nfc.tech.NfcB</tech></tech-list>
+    <tech-list><tech>android.nfc.tech.NfcF</tech></tech-list>
+    <tech-list><tech>android.nfc.tech.NfcV</tech></tech-list>
 </resources>

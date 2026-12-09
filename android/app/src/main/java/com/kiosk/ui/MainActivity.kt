@@ -3,6 +3,9 @@ package com.kiosk.ui
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Intent
+import android.nfc.NfcAdapter
+import android.nfc.Tag
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -27,6 +30,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         nfc = NfcReader(this, vm::onCardRead)
+        if (savedInstanceState == null) readCardIntent(intent)
         setContent {
             KioskTheme {
                 KioskApp(vm, nfcState, onExitKiosk = ::exitKiosk)
@@ -40,6 +44,20 @@ class MainActivity : ComponentActivity() {
         nfc.enable()
         nfcState = NfcState(nfc.isAvailable, nfc.isEnabled)
         startLockTaskIfOwner()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readCardIntent(intent)
+    }
+
+    /** Karte über den Manifest-Filter (App war nicht vorne, siehe AndroidManifest). */
+    private fun readCardIntent(intent: Intent?) {
+        if (intent?.action != NfcAdapter.ACTION_TECH_DISCOVERED && intent?.action != NfcAdapter.ACTION_TAG_DISCOVERED) return
+        @Suppress("DEPRECATION")
+        val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
+        NfcReader.uidOf(tag)?.let(vm::onCardRead)
+        intent.action = null // nicht noch einmal lesen (z. B. nach Drehen)
     }
 
     override fun onPause() {
