@@ -63,6 +63,11 @@ class AppSettings(context: Context) {
         get() = prefs.getString("card_arrow", null) ?: "none"
         set(v) = prefs.edit().putString("card_arrow", v).apply()
 
+    /** Schrift am Karten-Pfeil aus der Verwaltung; leer = Begriff + "hier". */
+    var cardArrowText: String
+        get() = prefs.getString("card_arrow_text", null).orEmpty()
+        set(v) = prefs.edit().putString("card_arrow_text", v).apply()
+
     /** Name des Kiosks aus der Verwaltung (Einstellungen → Allgemein); oben in der Kopfzeile. */
     var kioskName: String
         get() = prefs.getString(KEY_KIOSK_NAME, null)?.takeIf { it.isNotBlank() } ?: "Kiosk"
@@ -87,6 +92,26 @@ class AppSettings(context: Context) {
     var dataVersion: Int
         get() = prefs.getInt(KEY_DATA_VERSION, 1)
         set(v) = prefs.edit().putInt(KEY_DATA_VERSION, v).apply()
+
+    /**
+     * Betriebsmodus Standalone (nur Bauvariante mit Server): Der Server läuft im Tablet, die App gleicht mit ihm
+     * unter 127.0.0.1 ab. false = wie bisher mit einem entfernten Server (Hub-Spoke).
+     */
+    var standalone: Boolean
+        get() = prefs.getBoolean(KEY_STANDALONE, false)
+        set(v) = prefs.edit().putBoolean(KEY_STANDALONE, v).apply()
+
+    /** Geheimnisse für den eingebetteten Server; einmal zufällig erzeugt und dann fest. */
+    val localDeviceKey: String get() = secret(KEY_LOCAL_DEVICE_KEY)
+    val localAdminToken: String get() = secret(KEY_LOCAL_ADMIN_TOKEN)
+
+    /** Wiederherstellung angestoßen; nach dem Serverstart wird das Ergebnis gemeldet (überlebt den Neustart der App). */
+    var restorePending: Boolean
+        get() = prefs.getBoolean(KEY_RESTORE_PENDING, false)
+        set(v) { prefs.edit().putBoolean(KEY_RESTORE_PENDING, v).commit() }
+
+    private fun secret(key: String): String = prefs.getString(key, null) ?: ByteArray(32).also { SecureRandom().nextBytes(it) }
+        .toHex().also { prefs.edit().putString(key, it).commit() }
 
     fun setPin(pin: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
@@ -117,6 +142,10 @@ class AppSettings(context: Context) {
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 
     private companion object {
+        const val KEY_STANDALONE = "standalone"
+        const val KEY_LOCAL_DEVICE_KEY = "local_device_key"
+        const val KEY_LOCAL_ADMIN_TOKEN = "local_admin_token"
+        const val KEY_RESTORE_PENDING = "restore_pending"
         const val KEY_SERVER = "server_url"
         const val KEY_DEVICE_KEY = "device_key"
         const val KEY_DEVICE_NAME = "device_name"

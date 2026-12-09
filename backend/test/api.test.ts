@@ -887,6 +887,18 @@ describe.skipIf(!url)('Kiosk-API', () => {
       expect((await sync({})).body.texts).toEqual({ cardTerm: 'Ausweis', cardGender: 'm', kioskName: 'Kiosk', cartSeconds: 10, sessionSeconds: 30, soldOutPlacement: 'inline', cardArrow: 'none', bestsellerProductIds: [] });
     });
 
+    it('Text am Karten-Pfeil: bereinigt, begrenzt, leer = Standard', async () => {
+      const put = await admin(request(app).put('/api/admin/settings/tablet-texts')).send({ cardTerm: 'Ausweis', cardGender: 'm', cardArrowText: '  Ausweis \r\n\n  rechts auflegen ' });
+      expect(put.status).toBe(200);
+      expect(put.body.cardArrowText).toBe('Ausweis\nrechts auflegen');
+      expect((await sync({})).body.texts.cardArrowText).toBe('Ausweis\nrechts auflegen');
+      expect((await admin(request(app).put('/api/admin/settings/tablet-texts')).send({ cardTerm: 'Ausweis', cardGender: 'm', cardArrowText: 'a\nb\nc\nd' })).status).toBe(400);
+      expect((await admin(request(app).put('/api/admin/settings/tablet-texts')).send({ cardTerm: 'Ausweis', cardGender: 'm', cardArrowText: 'x'.repeat(61) })).status).toBe(400);
+      const leer = await admin(request(app).put('/api/admin/settings/tablet-texts')).send({ cardTerm: 'Ausweis', cardGender: 'm', cardArrowText: '  \n ' });
+      expect(leer.body).toEqual({ cardTerm: 'Ausweis', cardGender: 'm' });
+      expect((await sync({})).body.texts.cardArrowText).toBeUndefined();
+    });
+
     it('lehnt unbrauchbare Begriffe ab und verlangt Admin', async () => {
       for (const body of [
         { cardTerm: 'A', cardGender: 'f' },

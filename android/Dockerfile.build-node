@@ -1,0 +1,13 @@
+# Bau-Image für die App mit eingebettetem Server (Standalone/Active-Active, Betriebsmodi-Konzept Abschnitt 4d):
+# kiosk-android-build + NDK r27c, CMake 3.22.1 und nodejs-mobile 18.20.4 unter /opt/zusatz (wie die Probe-App).
+#   docker build -f Dockerfile.build-node -t kiosk-android-build-node .
+# Das normale Bau-Image bleibt unverändert.
+FROM kiosk-android-build
+RUN sdkmanager "cmake;3.22.1" >/dev/null
+RUN mkdir -p /opt/zusatz && cd /opt/zusatz \
+ && wget -q https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -O ndk.zip \
+ && unzip -q ndk.zip && rm ndk.zip \
+ && wget -q https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip -O node.zip \
+ && mkdir nodejs-mobile && unzip -q node.zip -d nodejs-mobile && rm node.zip \
+ && ls android-ndk-r27c/ndk-build && find nodejs-mobile -name libnode.so | head -3
+ENV NDK_PATH=/opt/zusatz/android-ndk-r27c NODE_MOBILE=/opt/zusatz/nodejs-mobile

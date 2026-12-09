@@ -126,6 +126,8 @@ data class AchievementDto(
 data class TabletTexts(
     val cardTerm: String? = null,
     val cardGender: String? = null,
+    /** Schrift am Karten-Pfeil; fehlt = Begriff + "hier" (ab App 1.20). */
+    val cardArrowText: String? = null,
     val kioskName: String? = null,
     /** Warenkorb: automatisch kaufen nach … Sekunden (0 = nie). */
     val cartSeconds: Int? = null,

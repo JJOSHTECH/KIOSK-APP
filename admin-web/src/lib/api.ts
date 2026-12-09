@@ -87,6 +87,8 @@ async function booking<T>(endpoint: string, body: unknown): Promise<T> {
 export const api = {
   // Anmeldung und Admin-Konten
   authStatus: () => request<AuthStatus>('/auth/status'),
+  /** Für Bereiche mit eigenen Typen (z. B. Sicherung im Tablet), Pfad unter /api/admin. */
+  request: <T>(endpoint: string, options?: RequestInit) => request<T>(endpoint, options),
   login: (username: string, password: string) =>
     request<{ user: AdminUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   setup: (data: { setupToken: string; username: string; password: string; displayName: string; email: string }) =>

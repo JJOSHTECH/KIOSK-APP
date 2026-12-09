@@ -36,12 +36,14 @@ export function TabletTextsCard() {
   const update = useUpdateTabletTexts();
   const [term, setTerm] = useState('');
   const [gender, setGender] = useState<CardGender>('f');
+  const [arrowText, setArrowText] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (data) {
       setTerm(data.cardTerm);
       setGender(data.cardGender);
+      setArrowText(data.cardArrowText ?? '');
     }
   }, [data]);
 
@@ -51,11 +53,13 @@ export function TabletTextsCard() {
     : trimmed.length > 30 ? 'Höchstens 30 Zeichen'
     : !TERM_PATTERN.test(trimmed) ? 'Nur Buchstaben, Leerzeichen und Bindestrich'
     : undefined;
-  const changed = !!data && (trimmed !== data.cardTerm || gender !== data.cardGender);
+  const arrowClean = arrowText.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const arrowError = arrowClean.length > 60 ? 'Höchstens 60 Zeichen' : arrowClean.split('\n').length > 3 ? 'Höchstens 3 Zeilen' : undefined;
+  const changed = !!data && (trimmed !== data.cardTerm || gender !== data.cardGender || arrowClean !== (data.cardArrowText ?? ''));
 
   const save = () => {
     setSaved(false);
-    update.mutate({ cardTerm: trimmed, cardGender: gender }, { onSuccess: () => setSaved(true) });
+    update.mutate({ cardTerm: trimmed, cardGender: gender, cardArrowText: arrowClean || undefined }, { onSuccess: () => setSaved(true) });
   };
 
   return (
@@ -92,8 +96,25 @@ export function TabletTextsCard() {
               <option value="n">das (das Badge)</option>
             </select>
           </div>
+          <div>
+            <label htmlFor="card-arrow-text" className="block text-sm font-medium text-kiosk-on-surface mb-1.5">
+              Text am Karten-Pfeil
+            </label>
+            <textarea
+              id="card-arrow-text"
+              className="input"
+              rows={3}
+              value={arrowText}
+              onChange={(e) => { setArrowText(e.target.value); setSaved(false); }}
+              placeholder={`${trimmed || 'Kundenkarte'}\nhier`}
+              disabled={isLoading}
+            />
+            <p className={`mt-1 text-xs ${arrowError ? 'text-red-400' : 'text-kiosk-on-surface-variant'}`}>
+              {arrowError ?? 'Steht neben dem Pfeil, der zeigt, wo die Karte aufgelegt wird (Pfeil je Tablet unter Geräte). Höchstens 3 Zeilen. Leer = Begriff + „hier“. Ab App 1.20.'}
+            </p>
+          </div>
           <div className="flex items-center gap-3">
-            <Button onClick={save} disabled={!changed || !!error} loading={update.isPending}>
+            <Button onClick={save} disabled={!changed || !!error || !!arrowError} loading={update.isPending}>
               Speichern
             </Button>
             {saved && !changed && <span className="text-sm text-green-400">Gespeichert</span>}

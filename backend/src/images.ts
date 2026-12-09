@@ -49,6 +49,16 @@ export function httpImager(baseUrl: string): Imager {
   };
 }
 
+/**
+ * Ohne Imager-Container (Standalone am Tablet, KIOSK_IMAGER=einfach): Das Bild wird unverändert für alle drei
+ * Varianten übernommen. Die Verwaltung verkleinert es dort vorher selbst.
+ */
+export function simpleImager(): Imager {
+  return { process: async (data) => ({ original: data, cutout: data, styled: data }) };
+}
+
+const isPng = (b: Buffer) => b.length > 8 && b.readUInt32BE(0) === 0x89504e47;
+
 // Bilder gibt es für Produkte und Kategorien; gleiche Verarbeitung, eigene Tabellen.
 export const IMAGE_KINDS = {
   products: { table: 'product_images', key: 'product_id', owner: 'products', label: 'Produkt' },
@@ -191,7 +201,8 @@ export function publicImageRouter(pool: Pool) {
     );
     if (!rows[0]) return res.status(404).json({ error: 'Kein Bild' });
     const variant = wanted ?? rows[0].variant;
-    res.setHeader('Content-Type', variant === 'original' ? 'image/jpeg' : 'image/png');
+    // Imager: Original JPEG, sonst PNG; einfacher Imager: alles wie hochgeladen
+    res.setHeader('Content-Type', isPng(rows[0].data) ? 'image/png' : variant === 'original' ? 'image/jpeg' : 'image/png');
     res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=60');
     res.send(rows[0].data);
   }));

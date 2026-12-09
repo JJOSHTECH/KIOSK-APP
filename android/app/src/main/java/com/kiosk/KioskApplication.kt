@@ -29,6 +29,10 @@ class KioskApplication : Application(), ImageLoaderFactory {
             settings.lastProductSync = 0
             settings.dataVersion = DATA_VERSION
         }
+        // Standalone: Server im Tablet starten, die App gleicht dann mit ihm ab (nur Bauvariante mit Server)
+        if (settings.standalone && com.kiosk.server.LocalServer.available) {
+            com.kiosk.server.LocalServer.start(this, settings.localAdminToken, settings.localDeviceKey)
+        }
         if (settings.isConfigured) SyncScheduler.schedulePeriodic(this)
     }
 

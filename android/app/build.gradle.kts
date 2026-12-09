@@ -8,6 +8,11 @@ plugins {
 // Signatur aus Umgebungsvariablen; der Schlüssel liegt nie im Repo.
 val keystorePath: String? = System.getenv("KIOSK_KEYSTORE")
 
+// Bauvariante mit eingebettetem Server für den zusätzlichen Betriebsmodus Standalone (Betriebsmodi-Konzept):
+// KIOSK_VOLL=1, gebaut im Image kiosk-android-build-node (NDK, CMake, nodejs-mobile), vorher android/server/bau.sh.
+// Ohne KIOSK_VOLL entsteht die normale App wie bisher: ohne Server, ohne native Teile, gleiche Größe.
+val voll = System.getenv("KIOSK_VOLL") == "1"
+
 android {
     namespace = "com.kiosk"
     compileSdk = 34
@@ -19,6 +24,32 @@ android {
         versionCode = (System.getenv("KIOSK_VERSION_CODE") ?: "2").toInt()
         versionName = System.getenv("KIOSK_VERSION_NAME") ?: "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "VOLL", voll.toString())
+        // Testversionen neben der installierten Kiosk-App (z. B. ".standalone"); sonst gleiche App
+        // Testversion neben der installierten App: eigene Kennung und eigener Name („Kiosk Test“)
+        val suffix = System.getenv("KIOSK_APP_ID_SUFFIX")
+        suffix?.let { applicationIdSuffix = it }
+        manifestPlaceholders["appLabel"] = if (suffix != null) "Kiosk Test" else "@string/app_name"
+        if (voll) {
+            // Tablets sind arm64; für den Emulator KIOSK_ABIS=x86_64
+            ndk { abiFilters += (System.getenv("KIOSK_ABIS") ?: "arm64-v8a").split(",") }
+            externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
+        }
+    }
+
+    if (voll) {
+        ndkVersion = "27.2.12479018"
+        ndkPath = System.getenv("NDK_PATH") ?: "/opt/zusatz/android-ndk-r27c"
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
+        sourceSets["main"].jniLibs.srcDir((System.getenv("NODE_MOBILE") ?: "/opt/zusatz/nodejs-mobile") + "/bin")
+        sourceSets["main"].assets.srcDir("build/server-assets")
+        packaging { jniLibs.useLegacyPackaging = true }
+        androidResources { noCompress += "zip" }
     }
 
     signingConfigs {

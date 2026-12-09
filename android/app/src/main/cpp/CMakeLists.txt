@@ -1,0 +1,13 @@
+# Nur in der Bauvariante mit eingebettetem Server (KIOSK_VOLL=1): startet nodejs-mobile (siehe LocalServer.kt).
+cmake_minimum_required(VERSION 3.22.1)
+project(kioskserver)
+set(NODE_MOBILE $ENV{NODE_MOBILE})
+if(NOT NODE_MOBILE)
+  set(NODE_MOBILE /opt/zusatz/nodejs-mobile)
+endif()
+add_library(kioskserver SHARED node-start.cpp)
+include_directories(${NODE_MOBILE}/include/node)
+add_library(libnode SHARED IMPORTED)
+set_target_properties(libnode PROPERTIES IMPORTED_LOCATION ${NODE_MOBILE}/bin/${ANDROID_ABI}/libnode.so)
+find_library(log-lib log)
+target_link_libraries(kioskserver libnode ${log-lib})

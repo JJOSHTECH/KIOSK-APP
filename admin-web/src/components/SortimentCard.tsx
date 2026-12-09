@@ -5,6 +5,7 @@ import { ArrowLeftRight } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api';
+import { downloadUrl } from '@/lib/download';
 
 export function SortimentCard() {
   const queryClient = useQueryClient();
@@ -36,7 +37,7 @@ export function SortimentCard() {
       <div className="space-y-3">
         <div className="flex flex-wrap gap-3">
           {/* Antwort kommt als Anhang: der Browser lädt herunter und bleibt auf der Seite */}
-          <Button type="button" variant="secondary" onClick={() => { window.location.href = '/api/admin/sortiment/export'; }}>Exportieren</Button>
+          <Button type="button" variant="secondary" onClick={() => { downloadUrl('/api/admin/sortiment/export', 'sortiment.json').catch((e: Error) => setDone(e.message)); }}>Exportieren</Button>
           <Button type="button" loading={imp.isPending} onClick={() => file.current?.click()}>Importieren …</Button>
         </div>
         <label className="flex items-start gap-2 text-sm">

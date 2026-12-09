@@ -5,6 +5,7 @@ import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
 import { useKioskName } from '@/lib/kioskName';
+import { SicherungHinweis } from '@/components/SicherungCard';
 import {
   LayoutDashboard,
   Users,
@@ -172,6 +173,7 @@ export function MainLayout() {
       <div className="lg:pl-64 flex flex-col min-h-screen min-w-0">
         <Header onMenu={() => setMenuOpen(true)} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
+          <SicherungHinweis />
           <PageErrorBoundary key={location.pathname}>
             <Outlet />
           </PageErrorBoundary>

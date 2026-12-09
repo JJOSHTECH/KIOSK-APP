@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { ensureLocalDevice } from './localdevice.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,9 +7,10 @@ import { createApp } from './app.js';
 import { mailerFromEnv } from './mail.js';
 import { startReminderScheduler } from './reminders.js';
 import { startLowStockScheduler } from './inventory.js';
-import { httpImager } from './images.js';
+import { httpImager, simpleImager } from './images.js';
 import { startUpstreamSync } from './upstream.js';
 import { leaderPool } from './db.js';
+import { Backup } from './sicherung.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,17 +51,25 @@ async function migrate() {
 }
 
 await migrate();
+// Standalone: das Tablet selbst als Gerät (Schlüssel kommt von der App)
+if (process.env.KIOSK_LOCAL_DEVICE_KEY) await ensureLocalDevice(pool, process.env.KIOSK_LOCAL_DEVICE_KEY);
 const mailer = mailerFromEnv(process.env);
 const publicUrl = process.env.PUBLIC_URL || `http://localhost:${PORT}`;
 if (!process.env.SMTP_HOST) console.warn('SMTP_HOST fehlt: Anmeldelinks und Zahlungsaufforderungen werden nicht verschickt');
 startReminderScheduler(pool, mailer, publicUrl);
 // Meldung bei niedrigem Bestand: alle 5 Minuten (Verkäufe vom Tablet kommen erst beim Abgleich)
 startLowStockScheduler(pool, mailer, publicUrl);
+// Standalone am Tablet: start.mjs reicht das Abziehen der eingebetteten Datenbank herein, dann sichert der Server selbst
+const dump = (globalThis as { kioskDumpDataDir?: () => Promise<Buffer> }).kioskDumpDataDir;
+const backup = dump && process.env.KIOSK_DATA_DIR
+  ? new Backup({ pool, dataDir: process.env.KIOSK_DATA_DIR, dump, folders: (process.env.KIOSK_BACKUP_DIRS || '').split('|').filter(Boolean) })
+  : null;
+backup?.start();
 const app = createApp({
   pool,
   mailer,
   publicUrl,
-  imager: process.env.IMAGER_URL ? httpImager(process.env.IMAGER_URL) : null,
+  imager: process.env.IMAGER_URL ? httpImager(process.env.IMAGER_URL) : process.env.KIOSK_IMAGER === 'einfach' ? simpleImager() : null,
   adminToken: ADMIN_TOKEN,
   corsOrigin: process.env.CORS_ORIGIN || undefined,
   staticDir: process.env.STATIC_DIR || path.join(here, '..', 'public'),
@@ -67,6 +77,7 @@ const app = createApp({
   activeActive: process.env.KIOSK_ACTIVE_ACTIVE === '1',
   // Download-Knopf: leer = GitHub-Releases (Standard), "aus" = kein Knopf
   appReleasesUrl: process.env.APP_RELEASES_URL === 'aus' ? null : process.env.APP_RELEASES_URL || undefined,
+  backup,
   mailFrom: process.env.SMTP_HOST ? process.env.MAIL_FROM || process.env.SMTP_USER || null : null,
 });
 // Tablet (Weg B, Active-Active): mit dem Hauptserver abgleichen (Betriebsmodi 4a). Am Hauptserver nicht gesetzt.
@@ -77,4 +88,7 @@ if (process.env.KIOSK_UPSTREAM_URL) {
   }
   startUpstreamSync(pool, { url: process.env.KIOSK_UPSTREAM_URL, deviceKey: process.env.KIOSK_UPSTREAM_KEY }, Number(process.env.KIOSK_UPSTREAM_INTERVAL_MS || 30_000));
 }
-app.listen(PORT, () => console.log(`Kiosk-Backend lauscht auf Port ${PORT}`));
+// KIOSK_LISTEN_HOST: nur an diese Adresse binden (Standalone am Tablet: 127.0.0.1); ohne = alle Adressen wie bisher
+const HOST = process.env.KIOSK_LISTEN_HOST || undefined;
+if (HOST) app.listen(PORT, HOST, () => console.log(`Kiosk-Backend lauscht auf ${HOST}:${PORT}`));
+else app.listen(PORT, () => console.log(`Kiosk-Backend lauscht auf Port ${PORT}`));

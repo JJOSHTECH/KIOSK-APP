@@ -1,6 +1,6 @@
 // ===== Einstellungen: Allgemein, Admin-Konten, Zahlungsaufforderung (Geräte haben eine eigene Seite) =====
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { AdminUsersCard } from '@/components/AdminUsersCard';
 import { RemindersCard } from '@/components/RemindersCard';
@@ -8,14 +8,21 @@ import { GeneralSettingsCard } from '@/components/GeneralSettingsCard';
 import { InventorySettingsCard } from '@/components/InventorySettingsCard';
 import { PricingDefaultsCard } from '@/components/PricingDefaultsCard';
 import { SortimentCard } from '@/components/SortimentCard';
+import { SicherungCard, useSicherung } from '@/components/SicherungCard';
 import { cn } from '@/lib/utils';
-import { Shield, Bell, Store } from 'lucide-react';
+import { Shield, Bell, Store, DatabaseBackup } from 'lucide-react';
 
-const TABS = ['general', 'admins', 'reminders'] as const;
+const TABS = ['general', 'admins', 'reminders', 'sicherung'] as const;
 type Tab = (typeof TABS)[number];
 
 export function SettingsPage() {
   const [searchParams] = useSearchParams();
+  const sicherung = useSicherung().data; // nur im Tablet (Standalone)
+  // Link mit ?tab=… (z. B. aus dem Sicherungshinweis) auch dann befolgen, wenn die Seite schon offen ist
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (TABS.includes(t as Tab)) setActiveTab(t as Tab);
+  }, [searchParams]);
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     const t = searchParams.get('tab');
     return TABS.includes(t as Tab) ? (t as Tab) : 'general';
@@ -36,6 +43,7 @@ export function SettingsPage() {
           { id: 'general', label: 'Allgemein', icon: Store },
           { id: 'admins', label: 'Admin-Konten', icon: Shield },
           { id: 'reminders', label: 'Zahlungsaufforderung', icon: Bell },
+          ...(sicherung ? [{ id: 'sicherung', label: 'Sicherung', icon: DatabaseBackup }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
@@ -54,6 +62,7 @@ export function SettingsPage() {
       {activeTab === 'general' && <div className="space-y-6"><GeneralSettingsCard /><PricingDefaultsCard /><InventorySettingsCard /><SortimentCard /></div>}
       {activeTab === 'admins' && <div className="space-y-6"><AdminUsersCard /></div>}
       {activeTab === 'reminders' && <div className="space-y-6"><RemindersCard /></div>}
+      {activeTab === 'sicherung' && <div className="space-y-6"><SicherungCard /></div>}
     </div>
   );
 }

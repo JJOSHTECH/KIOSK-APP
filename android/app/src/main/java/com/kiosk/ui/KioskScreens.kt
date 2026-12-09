@@ -49,6 +49,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,6 +116,7 @@ fun KioskApp(vm: MainViewModel, nfcState: NfcState, onExitKiosk: () -> Unit) {
 
 // ===== Einrichtung =====
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetupScreen(vm: MainViewModel, canCancel: Boolean) {
     val form by vm.setup.collectAsStateWithLifecycle()
@@ -125,6 +127,58 @@ fun SetupScreen(vm: MainViewModel, canCancel: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Kiosk einrichten", style = MaterialTheme.typography.headlineMedium)
+                // Zusätzlicher Betriebsmodus nur in der Bauvariante mit Server; Standard bleibt „Mit Server“.
+                if (com.kiosk.server.LocalServer.available) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !form.standalone, onClick = { vm.updateSetup { it.copy(standalone = false) } },
+                            label = { Text("Mit Server") })
+                        FilterChip(selected = form.standalone, onClick = { vm.updateSetup { it.copy(standalone = true) } },
+                            label = { Text("Nur dieses Tablet (ohne Server)") })
+                    }
+                }
+                if (form.standalone) {
+                    Text(
+                        "Kunden, Produkte und Buchungen liegen nur auf diesem Tablet. Die Verwaltung öffnest du über das " +
+                            "Admin-Menü (Zahnrad) → „Verwaltung öffnen“. Es gibt keine Kundenseite im Web und nur dieses eine Tablet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    // Neues oder ersetztes Tablet: Daten aus einer Sicherung (.kbak) übernehmen
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                    ) { uri ->
+                        if (uri != null) {
+                            val name = runCatching {
+                                ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                            }.getOrNull() ?: "Sicherung"
+                            vm.updateSetup { it.copy(restoreUri = uri.toString(), restoreName = name) }
+                        }
+                    }
+                    if (form.restoreUri == null) {
+                        TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Aus Sicherung wiederherstellen …") }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Wiederherstellen aus „${form.restoreName}“", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { vm.updateSetup { it.copy(restoreUri = null, restoreName = null, restorePassword = "") } }) {
+                                Text("Nicht wiederherstellen")
+                            }
+                        }
+                        OutlinedTextField(
+                            value = form.restorePassword,
+                            onValueChange = { v -> vm.updateSetup { it.copy(restorePassword = v) } },
+                            label = { Text("Sicherungspasswort") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (canCancel) Text(
+                            "Die Daten auf diesem Tablet werden durch die Sicherung ersetzt; die App startet dazu neu.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else {
                 Text(
                     "Serveradresse und Geräteschlüssel stehen in der Admin-Oberfläche unter " +
                         "Einstellungen → Tablets → „Tablet hinzufügen“.",
@@ -146,6 +200,7 @@ fun SetupScreen(vm: MainViewModel, canCancel: Boolean) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                }
                 Text(
                     if (canCancel) "Admin-PIN (leer lassen = bisherige behalten)" else "Admin-PIN für das Menü am Tablet",
                     style = MaterialTheme.typography.labelLarge,
@@ -158,7 +213,7 @@ fun SetupScreen(vm: MainViewModel, canCancel: Boolean) {
                 }
                 form.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = vm::saveSetup, enabled = !form.busy) { Text("Verbinden und speichern") }
+                    Button(onClick = vm::saveSetup, enabled = !form.busy) { Text(if (!form.standalone) "Verbinden und speichern" else if (form.restoreUri != null) "Wiederherstellen" else "Einrichten") }
                     if (canCancel) TextButton(onClick = vm::cancelSetup) { Text("Abbrechen") }
                     if (form.busy) CircularProgressIndicator(Modifier.size(24.dp))
                 }
@@ -231,9 +286,10 @@ fun KioskScreen(vm: MainViewModel, state: UiState, nfc: NfcState, onExitKiosk: (
                 )
                 else -> {
                     val arrow by vm.cardArrow.collectAsStateWithLifecycle()
+                    val arrowText by vm.cardArrowText.collectAsStateWithLifecycle()
                     Box(Modifier.fillMaxSize()) {
                         IdleScreen(nfc, productCount = products.size, onChoose = vm::startChoosingAccount, onRegister = vm::startRegistration)
-                        CardArrowHint(arrow)
+                        CardArrowHint(arrow, arrowText)
                     }
                 }
             }
@@ -261,6 +317,9 @@ fun KioskScreen(vm: MainViewModel, state: UiState, nfc: NfcState, onExitKiosk: (
     }
     if (state.adminOpen) {
         AdminDialog(vm, state, employee, pending, onExitKiosk)
+    }
+    if (state.adminWebOpen) {
+        AdminWebScreen(adminToken = vm.localAdminToken, onClose = vm::closeAdminWeb)
     }
 }
 
@@ -621,7 +680,7 @@ private fun RecentRow(tx: Transaction) {
         Column(Modifier.weight(1f)) {
             Text(tx.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(tx.timestamp)) + when (tx.status) {
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(tx.timestamp)) + when (tx.status) {
                     TxStatus.PENDING -> " · wartet auf Abgleich"
                     TxStatus.REJECTED -> " · abgelehnt: ${tx.error ?: ""}"
                     TxStatus.SYNCED -> ""
@@ -874,6 +933,10 @@ private fun AdminDialog(vm: MainViewModel, state: UiState, employee: EmployeeVie
                     }
                 }
                 HorizontalDivider()
+                if (vm.standalone) {
+                    HorizontalDivider()
+                    Button(onClick = vm::openAdminWeb) { Text("Verwaltung öffnen") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = vm::editSetup) { Text("Einrichtung ändern") }
                     OutlinedButton(onClick = onExitKiosk) { Text("Kiosk beenden") }
@@ -891,7 +954,7 @@ private fun AdminDialog(vm: MainViewModel, state: UiState, employee: EmployeeVie
  * außen; die Schrift steht still. "none" zeigt nichts.
  */
 @Composable
-private fun BoxScope.CardArrowHint(direction: String) {
+private fun BoxScope.CardArrowHint(direction: String, text: String) {
     if (direction !in setOf("left", "right", "top", "bottom")) return
     val w = LocalCardWord.current
     val shift by androidx.compose.animation.core.rememberInfiniteTransition(label = "pfeil").animateFloat(
@@ -912,12 +975,12 @@ private fun BoxScope.CardArrowHint(direction: String) {
     val pfeil: @Composable () -> Unit = {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(com.kiosk.R.drawable.pfeil_karte),
-            contentDescription = "${w.term} hier auflegen",
+            contentDescription = text.ifBlank { "${w.term} hier auflegen" }.replace('\n', ' '),
             modifier = Modifier.then(versatz).size(80.dp).rotate(drehung),
         )
     }
     val schrift: @Composable () -> Unit = {
-        Text("${w.term}\nhier", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 18.sp)
+        Text(text.ifBlank { "${w.term}\nhier" }, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 18.sp)
     }
     Box(Modifier.align(ausrichtung).padding(12.dp)) {
         if (waagerecht) {

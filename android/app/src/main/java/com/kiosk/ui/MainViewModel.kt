@@ -1,8 +1,14 @@
 package com.kiosk.ui
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kiosk.server.LocalServer
+import com.kiosk.server.Restore
 import com.kiosk.data.BookingResult
 import com.kiosk.data.EmailTakenException
 import com.kiosk.data.Employee
@@ -19,7 +25,9 @@ import com.kiosk.network.LoginRequest
 import com.kiosk.sync.SyncScheduler
 import coil.imageLoader
 import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +51,12 @@ data class SetupForm(
     val deviceKey: String = "",
     val pin: String = "",
     val pinRepeat: String = "",
+    /** Betriebsmodus Standalone: Server im Tablet statt Serveradresse und Schlüssel (nur Bauvariante mit Server). */
+    val standalone: Boolean = false,
+    /** Standalone: aus dieser Sicherungsdatei (.kbak) wiederherstellen, statt leer zu beginnen. */
+    val restoreUri: String? = null,
+    val restoreName: String? = null,
+    val restorePassword: String = "",
     val busy: Boolean = false,
     val error: String? = null,
 )
@@ -72,6 +86,8 @@ data class UiState(
     val pinError: String? = null,
     val notice: Notice? = null,
     val adminOpen: Boolean = false,
+    /** Verwaltung als Webansicht (nur Standalone). */
+    val adminWebOpen: Boolean = false,
     val syncing: Boolean = false,
 )
 
@@ -145,6 +161,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cardWord = repo.cardWord
     val kioskName = repo.kioskName
     val cardArrow = repo.cardArrow
+    val cardArrowText = repo.cardArrowText
     val soldOutPlacement = repo.soldOutPlacement
     val lastSyncAt get() = settings.lastSyncAt
     val lastSyncError get() = settings.lastSyncError
@@ -174,6 +191,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        // Nach Neustart wegen Wiederherstellung: Ergebnis melden, sobald der Server im Tablet läuft
+        if (settings.restorePending && standalone) viewModelScope.launch { if (LocalServer.waitReady(180_000)) reportRestore() }
         // Stammdaten frisch halten, solange die App läuft (WorkManager kann nur alle 15 Minuten).
         viewModelScope.launch {
             while (true) {
@@ -512,7 +531,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Läuft der Warenkorb-Countdown noch, wartet die Sitzung auf ihn.
             if (_cartLeft.value != null || buying) touch()
-            else if (!_state.value.adminOpen && !_state.value.linkBusy) done()
+            else if (!_state.value.adminOpen && !_state.value.adminWebOpen && !_state.value.linkBusy) done()
             else touch()
         }
     }
@@ -530,6 +549,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkPin(pin: String) = settings.checkPin(pin)
 
     fun openAdmin() = _state.update { it.copy(adminOpen = true) }
+
+    // ===== Verwaltung im Tablet (Standalone) =====
+    val standalone get() = settings.standalone && LocalServer.available
+    val localAdminToken get() = settings.localAdminToken
+    fun openAdminWeb() = _state.update { it.copy(adminOpen = false, adminWebOpen = true) }
+    fun closeAdminWeb() {
+        _state.update { it.copy(adminWebOpen = false) }
+        // Änderungen aus der Verwaltung gleich aufs Tablet holen
+        SyncScheduler.syncNow(getApplication())
+        touch()
+    }
 
     fun closeAdmin() {
         _state.update { it.copy(adminOpen = false) }
@@ -558,7 +588,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun editSetup() {
-        _setup.value = SetupForm(serverUrl = settings.serverUrl, deviceKey = settings.deviceKey)
+        _setup.value = if (settings.standalone) SetupForm(standalone = true)
+        else SetupForm(serverUrl = settings.serverUrl, deviceKey = settings.deviceKey)
         _state.update { it.copy(adminOpen = false, editingSetup = true) }
     }
 
@@ -570,9 +601,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveSetup() {
         val form = _setup.value
         val keepPin = _state.value.configured && form.pin.isEmpty()
+        val standalone = form.standalone && LocalServer.available
         val error = when {
-            form.serverUrl.isBlank() -> "Serveradresse fehlt"
-            form.deviceKey.isBlank() -> "Geräteschlüssel fehlt"
+            !standalone && form.serverUrl.isBlank() -> "Serveradresse fehlt"
+            !standalone && form.deviceKey.isBlank() -> "Geräteschlüssel fehlt"
+            standalone && form.restoreUri != null && form.restorePassword.isEmpty() -> "Sicherungspasswort fehlt"
             !keepPin && !form.pin.matches(Regex("\\d{4,8}")) -> "PIN: 4 bis 8 Ziffern"
             !keepPin && form.pin != form.pinRepeat -> "PINs stimmen nicht überein"
             else -> null
@@ -584,10 +617,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _setup.update { it.copy(busy = true) }
             try {
-                val ping = HttpKioskApi(form.serverUrl, form.deviceKey).ping()
-                val serverChanged = form.serverUrl.trim() != settings.serverUrl || form.deviceKey.trim() != settings.deviceKey
-                settings.serverUrl = form.serverUrl
-                settings.deviceKey = form.deviceKey
+                // Standalone: Server im Tablet starten (falls noch nicht) und mit ihm wie mit einem entfernten verbinden
+                val url = if (standalone) LocalServer.URL else form.serverUrl
+                val key = if (standalone) settings.localDeviceKey else form.deviceKey
+                // Anderer Server: Nicht abgeglichene Buchungen gehören zum bisherigen, sie dürfen nicht verloren gehen
+                if (settings.isConfigured && url.trim() != settings.serverUrl && pendingCount.value > 0) {
+                    _setup.update { it.copy(busy = false, error = "Erst abgleichen: ${pendingCount.value} Buchungen sind noch nicht beim bisherigen Server") }
+                    return@launch
+                }
+                val restore = if (standalone) form.restoreUri else null
+                if (restore != null) {
+                    val ctx = getApplication<Application>()
+                    val bytes = withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(Uri.parse(restore))?.use { it.readBytes() }
+                    } ?: throw Restore.RestoreException("Datei nicht lesbar")
+                    val tar = withContext(Dispatchers.Default) { Restore.decrypt(bytes, form.restorePassword) }
+                    withContext(Dispatchers.IO) { LocalServer.prepareRestore(ctx, tar) }
+                    settings.restorePending = true
+                    // Der Server läuft schon (Node nur einmal je Prozess): Einstellungen sichern, App neu starten
+                    if (LocalServer.isStarted) {
+                        settings.serverUrl = url
+                        settings.deviceKey = key
+                        settings.standalone = true
+                        if (!keepPin) settings.setPin(form.pin)
+                        settings.resetSyncState()
+                        repo.clearMasterData()
+                        delay(500) // Einstellungen (apply) auf die Platte, bevor der Prozess endet
+                        restartApp()
+                        return@launch
+                    }
+                }
+                if (standalone) {
+                    LocalServer.start(getApplication(), settings.localAdminToken, key)
+                    if (!LocalServer.waitReady()) {
+                        throw IllegalStateException("Server im Tablet startet nicht. " + LocalServer.logTail(getApplication(), 5))
+                    }
+                    reportRestore()
+                }
+                val ping = HttpKioskApi(url, key).ping()
+                val serverChanged = url.trim() != settings.serverUrl || key.trim() != settings.deviceKey || restore != null
+                settings.serverUrl = url
+                settings.deviceKey = key
+                settings.standalone = standalone
                 settings.deviceName = ping.name
                 if (!keepPin) settings.setPin(form.pin)
                 if (serverChanged) {
@@ -603,6 +674,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 val msg = when {
+                    e is Restore.RestoreException -> e.message ?: "Wiederherstellen fehlgeschlagen"
                     e is ApiException && e.unauthorized -> "Geräteschlüssel abgelehnt"
                     e is ApiException -> "Server antwortet mit Fehler ${e.code}"
                     else -> "Server nicht erreichbar: ${e.message ?: e.javaClass.simpleName}"
@@ -610,6 +682,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _setup.update { it.copy(busy = false, error = msg) }
             }
         }
+    }
+
+    /** Nach einer Wiederherstellung (auch nach Neustart der App): Ergebnis aus start.mjs melden. */
+    private fun reportRestore() {
+        if (!settings.restorePending) return
+        settings.restorePending = false
+        val err = LocalServer.restoreError(getApplication())
+        showNotice(if (err == null) Notice.Success("Daten aus der Sicherung wiederhergestellt")
+            else Notice.Error("Wiederherstellen fehlgeschlagen, bisherige Daten bleiben: $err"))
+    }
+
+    /** Prozess neu starten (Node lässt sich nur einmal je Prozess starten); die Aktivität öffnet sich gleich wieder. */
+    private fun restartApp() {
+        val ctx = getApplication<Application>()
+        val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val pi = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        ctx.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, System.currentTimeMillis() + 800, pi)
+        Runtime.getRuntime().exit(0)
     }
 
     private companion object {

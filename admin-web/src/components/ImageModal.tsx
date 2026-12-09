@@ -7,6 +7,20 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { inTabletApp } from '@/lib/download';
+
+/** Verwaltung im Tablet hat keine Bildverarbeitung: Foto auf höchstens 512 px als PNG verkleinern. */
+async function shrink(file: File): Promise<File> {
+  const bmp = await createImageBitmap(file);
+  const f = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * f);
+  c.height = Math.round(bmp.height * f);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+  if (!blob) throw new Error('Bild ließ sich nicht verkleinern');
+  return new File([blob], 'bild.png', { type: 'image/png' });
+}
 import type { ImageKind, ProductImageInfo, ProductImageVariant } from '@/types';
 
 const LABELS: Record<ProductImageVariant, string> = { styled: 'Icon-Stil', cutout: 'Freigestellt', original: 'Original' };
@@ -41,7 +55,7 @@ export function ImageModal({ target, onClose }: { target: ImageTarget | null; on
     setBusy(true);
     setError(null);
     try {
-      setCurrent(await api.uploadImage(product!.kind, product!.id, file));
+      setCurrent(await api.uploadImage(product!.kind, product!.id, inTabletApp() ? await shrink(file) : file));
       refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -88,8 +102,9 @@ export function ImageModal({ target, onClose }: { target: ImageTarget | null; on
     <Modal isOpen={!!product} onClose={close} title={`${product?.kind === 'categories' ? 'Symbol' : 'Bild'}: ${product?.name ?? ''}`} size="lg">
       <div className="space-y-4">
         <p className="text-sm text-kiosk-on-surface-variant">
-          Foto hochladen (am besten das Produkt allein vor ruhigem Hintergrund). Der Kiosk-Server stellt es frei und
-          zeichnet es im Stil des Kiosk-Symbols um; alles lokal, das Foto verlässt den Server nicht.
+          {inTabletApp()
+            ? 'Foto oder Bild auswählen. Es wird so übernommen, wie es ist (verkleinert); Freistellen und Icon-Stil gibt es nur mit Server.'
+            : 'Foto hochladen (am besten das Produkt allein vor ruhigem Hintergrund). Der Kiosk-Server stellt es frei und zeichnet es im Stil des Kiosk-Symbols um; alles lokal, das Foto verlässt den Server nicht.'}
         </p>
         <input
           ref={fileRef}
@@ -104,7 +119,7 @@ export function ImageModal({ target, onClose }: { target: ImageTarget | null; on
             <ImagePlus className="w-4 h-4 mr-2" />
             {data ? 'Neues Foto' : 'Foto hochladen'}
           </Button>
-          {data && (
+          {data && !inTabletApp() && (
             <Button variant="secondary" onClick={() => void reprocess()} disabled={busy} title="Freistellen und Icon-Stil aus dem gespeicherten Original neu berechnen">
               <RefreshCw className="w-4 h-4 mr-2" /> Neu berechnen
             </Button>

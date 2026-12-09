@@ -15,6 +15,13 @@ export const TabletTextsSchema = z.object({
     .max(30, 'Höchstens 30 Zeichen')
     .regex(NUR_BUCHSTABEN, 'Nur Buchstaben, Leerzeichen und Bindestrich'),
   cardGender: z.enum(['f', 'm', 'n']),
+  // Schrift neben dem Pfeil zur Kartenposition; fehlt sie, zeigt die App „<Begriff>\nhier“. Ab App 1.20.
+  cardArrowText: z
+    .string()
+    .transform((s) => s.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n'))
+    .pipe(z.string().max(60, 'Höchstens 60 Zeichen').refine((s) => s.split('\n').length <= 3, 'Höchstens 3 Zeilen'))
+    .optional()
+    .transform((s) => s || undefined),
 });
 export type TabletTexts = z.infer<typeof TabletTextsSchema>;
 

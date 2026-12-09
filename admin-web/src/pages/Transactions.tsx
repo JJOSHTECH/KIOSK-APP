@@ -10,6 +10,7 @@ import { formatCurrency, formatDate, cn, parseUid } from '@/lib/utils';
 import { Search, Filter, Download, Calendar, User, Package, ArrowUp, ArrowDown, Minus, Undo2, PenLine } from 'lucide-react';
 import { ManualSaleModal } from '@/components/ManualSaleModal';
 import { api } from '@/lib/api';
+import { saveBlob } from '@/lib/download';
 
 export function TransactionsPage() {
   const [search, setSearch] = useState('');
@@ -107,11 +108,7 @@ export function TransactionsPage() {
       ].join(';');
     });
     const blob = new Blob(['\ufeff' + [head.join(';'), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `transaktionen-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    void saveBlob(blob, `transaktionen-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   const totalTopups = filteredTransactions

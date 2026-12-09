@@ -68,6 +68,9 @@ class KioskRepository(private val db: KioskDatabase, private val settings: AppSe
     private val _cardArrow = MutableStateFlow(settings.cardArrow)
     /** Wohin der Pfeil am Ruhebildschirm zeigt; kommt mit dem Abgleich, bleibt offline erhalten. */
     val cardArrow: StateFlow<String> = _cardArrow.asStateFlow()
+    private val _cardArrowText = MutableStateFlow(settings.cardArrowText)
+    /** Schrift am Pfeil; leer = Begriff + "hier". */
+    val cardArrowText: StateFlow<String> = _cardArrowText.asStateFlow()
     private val achievementsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val _achievements = MutableStateFlow(
         runCatching {
@@ -329,6 +332,9 @@ class KioskRepository(private val db: KioskDatabase, private val settings: AppSe
             texts.cardArrow?.takeIf { it in setOf("none", "left", "right", "top", "bottom") }?.let {
                 if (it != _cardArrow.value) { settings.cardArrow = it; _cardArrow.value = it }
             }
+            // Texte kommen immer vollständig: fehlt der Pfeiltext, gilt wieder der Standard
+            val arrowText = texts.cardArrowText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(3)?.joinToString("\n")?.take(60).orEmpty()
+            if (arrowText != _cardArrowText.value) { settings.cardArrowText = arrowText; _cardArrowText.value = arrowText }
             texts.bestsellerProductIds?.take(20)?.let {
                 if (it != _bestsellerIds.value) { settings.bestsellerIds = it; _bestsellerIds.value = it }
             }

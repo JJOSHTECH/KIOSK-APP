@@ -266,6 +266,8 @@ export type CardGender = 'f' | 'm' | 'n';
 export interface TabletTexts {
   cardTerm: string;
   cardGender: CardGender;
+  /** Schrift neben dem Karten-Pfeil; fehlt = „<Begriff> hier“. */
+  cardArrowText?: string;
 }
 
 export interface AdminUser {

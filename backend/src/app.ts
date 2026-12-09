@@ -29,6 +29,7 @@ import {
   type InventorySettings, logManualCost, moveStock, untrackStock, setInventorySettings, saleBreakdown, breakdownValues,
 } from './inventory.js';
 import { exportSortiment, importSortiment, SortimentError, SortimentSchema } from './sortiment.js';
+import { Backup, backupRouter } from './sicherung.js';
 import { GeneralSettingsSchema, getGeneralSettings, getTabletTexts, setGeneralSettings, setTabletTexts, TabletTextsSchema } from './settings.js';
 
 export interface AppOptions {
@@ -57,6 +58,8 @@ export interface AppOptions {
    * Tablets keine Stammdaten ändern (Hub-Spoke, Abschnitt 7). Am Server über KIOSK_ACTIVE_ACTIVE=1.
    */
   activeActive?: boolean;
+  /** Standalone am Tablet: Sicherung der eingebetteten Datenbank (sicherung.ts); sonst gibt es /sicherung nicht. */
+  backup?: Backup | null;
 }
 
 // ===== Validierung =====
@@ -1377,6 +1380,7 @@ export function createApp(opts: AppOptions) {
     res.json(rows.map(numberize));
   }));
 
+  if (opts.backup) admin.use(backupRouter(opts.backup));
   app.use('/api/admin', admin);
 
   // ===== Oberflächen: Verwaltung unter /admin, Kundenseite unter / =====
