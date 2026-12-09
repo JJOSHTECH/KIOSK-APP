@@ -2,7 +2,14 @@ package com.kiosk.ui
 
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import android.content.Intent
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -25,6 +32,37 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     private lateinit var nfc: NfcReader
     private var nfcState by mutableStateOf(NfcState(available = false, enabled = false))
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Leser neu starten, aber nur wenn die App vorne ist (sonst lehnt Android ab). Kurz verzögert, bis der Sperrbildschirm weg ist. */
+    private fun refreshNfc(why: String) {
+        main.postDelayed({
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                nfc.refresh(why)
+                nfcState = NfcState(nfc.isAvailable, nfc.isEnabled)
+            }
+        }, 400)
+    }
+
+    /** Zyklisch alle 10 s neu starten, solange die App vorne ist (ob der Leser hängt, verrät Android nicht). */
+    private val periodic = object : Runnable {
+        override fun run() {
+            if (nfc.isEnabled && System.currentTimeMillis() - nfc.lastReadAt > 10_000) nfc.refresh(null)
+            main.postDelayed(this, 10_000)
+        }
+    }
+
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> refreshNfc("entsperrt")
+                Intent.ACTION_SCREEN_ON -> refreshNfc("Bildschirm an")
+                NfcAdapter.ACTION_ADAPTER_STATE_CHANGED ->
+                    if (intent.getIntExtra(NfcAdapter.EXTRA_ADAPTER_STATE, 0) == NfcAdapter.STATE_ON) refreshNfc("NFC wieder an")
+                    else nfcState = NfcState(nfc.isAvailable, nfc.isEnabled)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +70,11 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         nfc = NfcReader(this, vm::onCardRead)
         if (savedInstanceState == null) readCardIntent(intent)
+        ContextCompat.registerReceiver(this, screenEvents, IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
             KioskTheme {
                 KioskApp(vm, nfcState, onExitKiosk = ::exitKiosk)
@@ -49,6 +92,8 @@ class MainActivity : ComponentActivity() {
         })
         nfc.enable()
         nfcState = NfcState(nfc.isAvailable, nfc.isEnabled)
+        main.removeCallbacks(periodic)
+        if (nfc.isAvailable) main.postDelayed(periodic, 10_000)
         startLockTaskIfOwner()
     }
 
@@ -69,9 +114,18 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         NfcLog.add(if (hasFocus) "Fenster hat Fokus" else "Fenster ohne Fokus (etwas liegt darüber)")
+        // Fokus zurück, z. B. nach dem Sperrbildschirm oder einem fremden Fenster darüber
+        if (hasFocus) refreshNfc("Fokus zurück")
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(screenEvents)
+        main.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onPause() {
+        main.removeCallbacks(periodic)
         nfc.disable()
         super.onPause()
     }
