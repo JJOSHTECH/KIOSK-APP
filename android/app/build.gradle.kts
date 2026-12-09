@@ -29,7 +29,7 @@ android {
         // Testversion neben der installierten App: eigene Kennung und eigener Name („Kiosk Test“)
         val suffix = System.getenv("KIOSK_APP_ID_SUFFIX")
         suffix?.let { applicationIdSuffix = it }
-        manifestPlaceholders["appLabel"] = if (suffix != null) "Kiosk Test" else "@string/app_name"
+        manifestPlaceholders["appLabel"] = when (suffix) { null -> "@string/app_name"; ".beta" -> "Kiosk Beta"; else -> "Kiosk Test" }
         if (voll) {
             // Tablets sind arm64; für den Emulator KIOSK_ABIS=x86_64
             ndk { abiFilters += (System.getenv("KIOSK_ABIS") ?: "arm64-v8a").split(",") }
