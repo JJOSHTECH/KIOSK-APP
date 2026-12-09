@@ -18,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.kiosk.admin.KioskAdminReceiver
+import com.kiosk.nfc.NfcLog
 import com.kiosk.nfc.NfcReader
 
 class MainActivity : ComponentActivity() {
@@ -41,6 +42,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
+        NfcLog.add("App vorne, Sperre: " + when (getSystemService(ActivityManager::class.java).lockTaskModeState) {
+            ActivityManager.LOCK_TASK_MODE_LOCKED -> "Kiosk (Gerätebesitzer)"
+            ActivityManager.LOCK_TASK_MODE_PINNED -> "angeheftet"
+            else -> "keine"
+        })
         nfc.enable()
         nfcState = NfcState(nfc.isAvailable, nfc.isEnabled)
         startLockTaskIfOwner()
@@ -56,8 +62,13 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != NfcAdapter.ACTION_TECH_DISCOVERED && intent?.action != NfcAdapter.ACTION_TAG_DISCOVERED) return
         @Suppress("DEPRECATION")
         val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
-        NfcReader.uidOf(tag)?.let(vm::onCardRead)
+        NfcReader.uidOf(tag)?.let { NfcLog.card(it, "über Android"); vm.onCardRead(it) }
         intent.action = null // nicht noch einmal lesen (z. B. nach Drehen)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        NfcLog.add(if (hasFocus) "Fenster hat Fokus" else "Fenster ohne Fokus (etwas liegt darüber)")
     }
 
     override fun onPause() {

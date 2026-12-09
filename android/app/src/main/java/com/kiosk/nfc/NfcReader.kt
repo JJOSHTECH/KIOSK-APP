@@ -15,18 +15,21 @@ class NfcReader(private val activity: Activity, private val onUid: (String) -> U
     val isEnabled get() = adapter?.isEnabled == true
 
     fun enable() {
-        adapter?.enableReaderMode(
+        val a = adapter ?: return NfcLog.add("Kein NFC im Gerät")
+        if (!a.isEnabled) NfcLog.add("NFC ist in Android aus")
+        runCatching { a.enableReaderMode(
             activity,
-            { tag: Tag -> uidOf(tag)?.let { uid -> activity.runOnUiThread { onUid(uid) } } },
+            { tag: Tag -> uidOf(tag)?.let { uid -> activity.runOnUiThread { NfcLog.card(uid, "Leser"); onUid(uid) } } },
             NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
                 NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
                 NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
             null,
-        )
+        ) }.onSuccess { NfcLog.add("Leser an") }.onFailure { NfcLog.add("Leser ließ sich nicht einschalten: ${it.message}") }
     }
 
     fun disable() {
         adapter?.disableReaderMode(activity)
+        NfcLog.add("Leser aus (App nicht mehr vorne)")
     }
 
     companion object {

@@ -937,6 +937,14 @@ private fun AdminDialog(vm: MainViewModel, state: UiState, employee: EmployeeVie
                     HorizontalDivider()
                     Button(onClick = vm::openAdminWeb) { Text("Verwaltung öffnen") }
                 }
+                HorizontalDivider()
+                var showNfc by remember { mutableStateOf(false) }
+                TextButton(onClick = { showNfc = !showNfc }) { Text(if (showNfc) "Kartenleser-Protokoll ausblenden" else "Kartenleser-Protokoll") }
+                if (showNfc) {
+                    Text("Neueste zuerst. Karte auflegen, dann hier nachsehen.", style = MaterialTheme.typography.bodySmall)
+                    if (com.kiosk.nfc.NfcLog.events.isEmpty()) Text("Noch nichts", style = MaterialTheme.typography.bodySmall)
+                    com.kiosk.nfc.NfcLog.events.forEach { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = vm::editSetup) { Text("Einrichtung ändern") }
                     OutlinedButton(onClick = onExitKiosk) { Text("Kiosk beenden") }
@@ -944,6 +952,10 @@ private fun AdminDialog(vm: MainViewModel, state: UiState, employee: EmployeeVie
             }
         },
         confirmButton = { TextButton(onClick = vm::closeAdmin) { Text("Schließen") } },
+        dismissButton = {
+            Text("App ${com.kiosk.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
+        },
     )
 }
 
