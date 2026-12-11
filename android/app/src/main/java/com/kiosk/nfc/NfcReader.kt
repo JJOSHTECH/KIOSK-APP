@@ -18,14 +18,16 @@ class NfcReader(private val activity: Activity, private val onUid: (String) -> U
     @Volatile var lastReadAt = 0L
         private set
     @Volatile private var lastUid: String? = null
-    @Volatile private var refreshedAt = 0L
+    /** Zeitpunkt des letzten stillen (zyklischen) Neustarts; nach Entsperren usw. wird nie etwas ignoriert. */
+    @Volatile private var silentRefreshAt = 0L
 
     private fun deliver(uid: String) {
         val now = System.currentTimeMillis()
-        val again = uid == lastUid && now - refreshedAt < 3000
+        // Nur eine Karte, die schon vor dem stillen Neustart las und seitdem aufliegt, meldet sich erneut: ignorieren.
+        val stillLying = uid == lastUid && now - silentRefreshAt < 3000 && silentRefreshAt - lastReadAt in 0..25_000
         lastUid = uid
         lastReadAt = now
-        if (again) return
+        if (stillLying) return NfcLog.add("Karte …${uid.takeLast(4)} liegt noch auf, nicht erneut angemeldet")
         NfcLog.card(uid, "Leser")
         onUid(uid)
     }
@@ -42,8 +44,7 @@ class NfcReader(private val activity: Activity, private val onUid: (String) -> U
     fun refresh(why: String?) {
         val a = adapter ?: return
         if (!a.isEnabled) return
-        if (why != null) NfcLog.add("Leser neu starten: $why")
-        refreshedAt = System.currentTimeMillis()
+        if (why != null) NfcLog.add("Leser neu starten: $why") else silentRefreshAt = System.currentTimeMillis()
         a.disableReaderMode(activity)
         if (why != null) enable() else runCatching { a.enableReaderMode(activity, callback, FLAGS, null) }
     }

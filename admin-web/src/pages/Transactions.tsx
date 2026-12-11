@@ -84,9 +84,9 @@ export function TransactionsPage() {
 
   // Kauf: positiver Betrag oder ein Produkt (kostenlose Produkte buchen 0)
   const isSale = (t: { amount_cents: number; product_id: number | null }) => t.amount_cents > 0 || t.product_id != null;
-  // Ausgleichsbuchungen (Umstellung auf berechnete Guthaben) sind weder Umsatz noch Aufladung.
+  // Ausgleichsbuchungen (Umstellung auf berechnete Guthaben) sind weder Umsatz noch Aufladung, stornierte zählen nicht.
   const totalRevenue = filteredTransactions
-    .filter(t => t.amount_cents > 0 && t.source !== 'ausgleich')
+    .filter(t => t.amount_cents > 0 && t.source !== 'ausgleich' && !t.cancelled_at)
     .reduce((sum, t) => sum + t.amount_cents, 0);
   // Gewinn: nur nicht stornierte Käufe mit bekanntem Einkaufspreis (Buchungen ab Server 1.13)
   const live = filteredTransactions.filter((t) => isSale(t) && !t.cancelled_at);
@@ -112,7 +112,7 @@ export function TransactionsPage() {
   };
 
   const totalTopups = filteredTransactions
-    .filter(t => t.amount_cents < 0 && t.source !== 'ausgleich')
+    .filter(t => t.amount_cents < 0 && t.source !== 'ausgleich' && !t.cancelled_at)
     .reduce((sum, t) => sum + Math.abs(t.amount_cents), 0);
 
   return (
