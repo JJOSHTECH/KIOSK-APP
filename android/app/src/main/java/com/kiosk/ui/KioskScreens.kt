@@ -82,6 +82,9 @@ import com.kiosk.data.Product
 import com.kiosk.data.Transaction
 import com.kiosk.data.TxStatus
 import com.kiosk.settings.CardWord
+import com.kiosk.settings.IdleSettings
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.roundToInt
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import coil.compose.AsyncImage
@@ -938,6 +941,8 @@ private fun AdminDialog(vm: MainViewModel, state: UiState, employee: EmployeeVie
                     Button(onClick = vm::openAdminWeb) { Text("Verwaltung öffnen") }
                 }
                 HorizontalDivider()
+                IdleSection(vm)
+                HorizontalDivider()
                 var showNfc by remember { mutableStateOf(false) }
                 TextButton(onClick = { showNfc = !showNfc }) { Text(if (showNfc) "Kartenleser-Protokoll ausblenden" else "Kartenleser-Protokoll") }
                 if (showNfc) {
@@ -999,6 +1004,70 @@ private fun BoxScope.CardArrowHint(direction: String, text: String) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { pfeil(); schrift() }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { pfeil(); schrift() }
+        }
+    }
+}
+
+/** Ruhemodus im Admin-Menü: aus, abdunkeln (mit Helligkeit und Kamera) oder sperren, nach … Sekunden. */
+@Composable
+private fun IdleSection(vm: MainViewModel) {
+    val s by vm.idle.collectAsStateWithLifecycle()
+    val activity = LocalContext.current as android.app.Activity
+    var lockOk by remember { mutableStateOf(IdleController.lockAllowed(activity)) }
+    var cameraOk by remember { mutableStateOf(IdleController.cameraAllowed(activity)) }
+    val askCamera = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { ok -> cameraOk = ok; vm.setIdle(vm.idle.value.copy(motionWake = ok)) }
+    val askAdmin = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { lockOk = IdleController.lockAllowed(activity) }
+
+    Text("Ruhemodus am Anmeldebildschirm", style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(IdleSettings.OFF to "Aus", IdleSettings.DIM to "Abdunkeln", IdleSettings.LOCK to "Sperren").forEach { (mode, label) ->
+            FilterChip(selected = s.mode == mode, onClick = { vm.setIdle(s.copy(mode = mode)) }, label = { Text(label) })
+        }
+    }
+    if (s.mode != IdleSettings.OFF) {
+        Text("Nach ${s.seconds} s ohne Bedienung")
+        androidx.compose.material3.Slider(
+            value = s.seconds.toFloat(), onValueChange = { vm.setIdle(s.copy(seconds = (it / 5).roundToInt() * 5)) },
+            valueRange = 10f..300f,
+        )
+    }
+    if (s.mode == IdleSettings.DIM) {
+        Text("Helligkeit abgedunkelt: ${s.dimPercent} %")
+        androidx.compose.material3.Slider(
+            value = s.dimPercent.toFloat(), onValueChange = { vm.setIdle(s.copy(dimPercent = it.roundToInt())) },
+            valueRange = 0f..80f,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(checked = s.motionWake && cameraOk, onCheckedChange = { on ->
+                if (on && !cameraOk) askCamera.launch(android.Manifest.permission.CAMERA) else vm.setIdle(s.copy(motionWake = on))
+            })
+            Spacer(Modifier.width(8.dp))
+            Text("Bei Bewegung vor dem Tablet aufhellen (Frontkamera)")
+        }
+        if (s.motionWake && cameraOk) Text(
+            "Die Kamera läuft nur, solange abgedunkelt ist. Bilder werden nicht gespeichert, nur grob auf Veränderung verglichen.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (s.mode == IdleSettings.LOCK) {
+        Text(
+            "Schaltet den Bildschirm aus. Aufwecken mit der Ein-Taste; Karten liest das Tablet erst nach dem Entsperren.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!lockOk) {
+            Text("Dazu muss die App das Tablet sperren dürfen (Geräteadministrator). Bis dahin wird nur abgedunkelt.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                askAdmin.launch(
+                    android.content.Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, IdleController.admin(activity))
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Damit der Kiosk das Tablet nach einer Weile ohne Bedienung sperren kann."),
+                )
+            }) { Text("Sperren erlauben") }
         }
     }
 }

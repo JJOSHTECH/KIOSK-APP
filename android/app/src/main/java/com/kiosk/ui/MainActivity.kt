@@ -31,6 +31,7 @@ import com.kiosk.nfc.NfcReader
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     private lateinit var nfc: NfcReader
+    private lateinit var idle: IdleController
     private var nfcState by mutableStateOf(NfcState(available = false, enabled = false))
     private val main = Handler(Looper.getMainLooper())
 
@@ -68,7 +69,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        nfc = NfcReader(this, vm::onCardRead)
+        idle = IdleController(this, { vm.idle.value }, { vm.onIdleScreen })
+        nfc = NfcReader(this) { idle.activity(); vm.onCardRead(it) }
         if (savedInstanceState == null) readCardIntent(intent)
         ContextCompat.registerReceiver(this, screenEvents, IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
         main.removeCallbacks(periodic)
         if (nfc.isAvailable) main.postDelayed(periodic, 10_000)
         startLockTaskIfOwner()
+        idle.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -107,7 +110,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != NfcAdapter.ACTION_TECH_DISCOVERED && intent?.action != NfcAdapter.ACTION_TAG_DISCOVERED) return
         @Suppress("DEPRECATION")
         val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
-        NfcReader.uidOf(tag)?.let { NfcLog.card(it, "über Android"); vm.onCardRead(it) }
+        NfcReader.uidOf(tag)?.let { NfcLog.card(it, "über Android"); idle.activity(); vm.onCardRead(it) }
         intent.action = null // nicht noch einmal lesen (z. B. nach Drehen)
     }
 
@@ -125,6 +128,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        idle.stop()
         main.removeCallbacks(periodic)
         nfc.disable()
         super.onPause()
@@ -132,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserInteraction() {
         super.onUserInteraction()
+        idle.activity()
         vm.touch()
     }
 

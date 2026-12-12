@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Für Lock Task als Device Owner sind keine weiteren Richtlinien nötig. -->
+<!-- Für Lock Task als Device Owner sind keine weiteren Richtlinien nötig; force-lock für den Ruhemodus „Sperren“. -->
 <device-admin>
-    <uses-policies />
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
 </device-admin>

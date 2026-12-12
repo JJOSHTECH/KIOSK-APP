@@ -63,6 +63,17 @@ class AppSettings(context: Context) {
         get() = prefs.getString("card_arrow", null) ?: "none"
         set(v) = prefs.edit().putString("card_arrow", v).apply()
 
+    /** Ruhemodus am Anmeldebildschirm (nur dieses Tablet). */
+    var idleSettings: IdleSettings
+        get() = IdleSettings(
+            mode = prefs.getString("idle_mode", null) ?: IdleSettings.OFF,
+            seconds = prefs.getInt("idle_seconds", 30),
+            dimPercent = prefs.getInt("idle_dim_percent", 10),
+            motionWake = prefs.getBoolean("idle_motion", false),
+        )
+        set(v) = prefs.edit().putString("idle_mode", v.mode).putInt("idle_seconds", v.seconds)
+            .putInt("idle_dim_percent", v.dimPercent).putBoolean("idle_motion", v.motionWake).apply()
+
     /** Schrift am Karten-Pfeil aus der Verwaltung; leer = Begriff + "hier". */
     var cardArrowText: String
         get() = prefs.getString("card_arrow_text", null).orEmpty()

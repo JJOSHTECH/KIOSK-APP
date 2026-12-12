@@ -162,6 +162,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val kioskName = repo.kioskName
     val cardArrow = repo.cardArrow
     val cardArrowText = repo.cardArrowText
+
+    private val _idle = MutableStateFlow(settings.idleSettings)
+    /** Ruhemodus am Anmeldebildschirm (Admin-Menü). */
+    val idle: StateFlow<com.kiosk.settings.IdleSettings> = _idle.asStateFlow()
+    fun setIdle(s: com.kiosk.settings.IdleSettings) { settings.idleSettings = s; _idle.value = s }
+
+    /** Anmeldebildschirm ohne offenes Konto, Dialog oder Verwaltung: nur hier greift der Ruhemodus. */
+    val onIdleScreen: Boolean get() = _state.value.let {
+        it.configured && !it.editingSetup && it.currentId == null && it.unknownUid == null && !it.choosingAccount &&
+            !it.registering && it.linkTarget == null && it.pinDialog == null && !it.adminOpen && !it.adminWebOpen
+    }
     val soldOutPlacement = repo.soldOutPlacement
     val lastSyncAt get() = settings.lastSyncAt
     val lastSyncError get() = settings.lastSyncError

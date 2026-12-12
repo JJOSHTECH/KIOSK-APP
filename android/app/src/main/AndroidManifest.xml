@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Ruhemodus: Bewegung vor dem Tablet erkennen (nur wenn im Admin-Menü eingeschaltet) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
     <!-- Nicht zwingend, damit die App auch zum Testen auf Geräten ohne NFC installierbar ist. -->
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
